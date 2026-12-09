@@ -18,6 +18,8 @@ import {SYSTEMS,type Atlas,type SceneState} from './anatomy';
 import {PEEL} from './peel';
 import type {Pose} from './place';
 import {FILL_DIRECTION,RIG,RIM_DIRECTION,lightDirection,type Light} from './lighting';
+import {track} from './analytics';
+import {loadStage} from './boot-trail';
 // The stage follows the page's appearance; the anatomy keeps its colours in both.
 // Dark ("Graphite Soft") draws on a transparent canvas over the page's stage gradient, with a platform ring and a
 // contact shadow instead of the floor.
@@ -36,6 +38,13 @@ export interface LoadingTap {result:'answered'|'missed'|'held'|'resolved'|'dropp
 /** Placing a pin: where it is so far, and the structure's unusable triangles. A tap reports a new spot (or why not), a drag of the pin reports a nudge. */
 export type PlaceResult={anchor:Anchor;moved:boolean}|{refused:'miss'|'back_face'|'degenerate'};
 interface Props {pins:PublishedPin[];selectedPin:string|null;onPinSelect:(id:string)=>void;placing?:{anchor:Anchor|null;invalid:number[]}|null;onPlace?:(r:PlaceResult)=>void;atlas:Atlas;state:SceneState;light:Light;dark:boolean;onSelect:(id:string)=>void;onProgress:(n:number)=>void;onError:(s:string)=>void;onPerf?:(p:{frameMs:number;renderMs:number})=>void;onMilestone?:(m:'outer'|'view'|'priority')=>void;priority?:string[];onLoadingTap?:(t:LoadingTap)=>void;startPose?:Pose|null;poseRef?:{current:(()=>Pose|null)|null};peeled?:string[];scalpel?:boolean;onPeel?:(id:string,method:'double_click'|'double_tap')=>void;onScalpelTap?:(t:ScalpelTap)=>void}
+/** How long a lost 3D session may take to come back once the tab is visible, before the page says the viewer stopped. */
+const RESTORE_WAIT=5000;
+/** The 3D session was lost in this tab before: sessionStorage, so it lasts through a reload but not into a new visit. */
+const GPU_LOST='anatomygo.gpu.lost';
+const gpuLost=()=>{try{return Number(sessionStorage.getItem(GPU_LOST)??0);}catch{return 0;}};
+const markGpuLost=()=>{try{sessionStorage.setItem(GPU_LOST,String(gpuLost()+1));}catch{/* not kept */}};
+
 export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress,onError,onPerf,onMilestone,priority,onLoadingTap,pins,selectedPin,onPinSelect,placing=null,onPlace,startPose=null,poseRef,peeled=NONE,scalpel=false,onPeel,onScalpelTap}:Props){
  const peelRef=useRef(peeled),scalpelRef=useRef(scalpel),peelCb=useRef(onPeel),scalpelTapCb=useRef(onScalpelTap);peelRef.current=peeled;scalpelRef.current=scalpel;peelCb.current=onPeel;scalpelTapCb.current=onScalpelTap;
  const placingRef=useRef(placing),placeCb=useRef(onPlace);placingRef.current=placing;placeCb.current=onPlace;
@@ -52,8 +61,13 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
   // A kept body view stands in for the framed one until the visitor moves the camera, changes the view or explodes.
   let held=pose0.current?{pos:new T.Vector3(...pose0.current.pos),target:new T.Vector3(...pose0.current.target)}:null;
   let renderer:T.WebGLRenderer;
-  try{renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'});}catch{onError('This browser could not start the 3D viewer. Please try a browser with WebGL enabled.');return;}
-  renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<768?1.5:2));renderer.setClearColor('#f1f0ec',0);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=RIG.exposure;el.appendChild(renderer.domElement);
+  // After the device took the 3D session away in this tab (see contextLost below), the next viewer asks for less GPU
+  // memory: one pixel per screen point and the browser's default GPU. In Nov 2026, 20 of 56 reloads after a loss lost it
+  // again.
+  const lean=gpuLost()>0,ratio=(narrow:boolean)=>Math.min(devicePixelRatio,lean?1:narrow?1.5:2);
+  try{renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:lean?'default':'high-performance'});}catch{onError('This browser could not start the 3D viewer. Please try a browser with WebGL enabled.');return;}
+  loadStage('renderer');
+  renderer.setPixelRatio(ratio(innerWidth<768));renderer.setClearColor('#f1f0ec',0);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=RIG.exposure;el.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-label','Interactive human anatomy. Drag to orbit, pinch or scroll to zoom, and tap a structure to inspect it.');
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,.005,100),controls=new OrbitControls(camera,renderer.domElement);
   camera.position.set(1.4,1.05,3.6);controls.target.set(0,.85,0);controls.enableDamping=true;controls.dampingFactor=.085;controls.zoomToCursor=true;controls.minDistance=.07;controls.maxDistance=40;controls.maxPolarAngle=Math.PI*.96;controls.addEventListener('change',()=>{dirty=true;});if(held){camera.position.copy(held.pos);controls.target.copy(held.target);}
@@ -309,7 +323,7 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
    const target=new T.Vector3(extent>.1&&!mobile?-packingWidth*.12*Math.min(1,extent*2):0,T.MathUtils.lerp(BODY.centre,.85,Math.min(1,extent*2)),0);
    const to:Shot={target,pos:target.clone().addScaledVector(direction,distance),off:[(w/2-cx)*keep,(h/2-(area.top+area.bottom)/2)*keep]};if(held&&!extent){to.target.copy(held.target);to.pos.copy(held.pos);}if(apply)flyTo(to,dur);return to;
   };
-  const resize=()=>{layoutKey='';lastState=null;renderer.setPixelRatio(Math.min(devicePixelRatio,el.clientWidth<768||el.clientHeight<600?1.5:2));camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);if(!latest.current.isolate&&!fp)fit(latest.current.view,amount);};const observer=new ResizeObserver(resize);observer.observe(el);
+  const resize=()=>{layoutKey='';lastState=null;renderer.setPixelRatio(ratio(el.clientWidth<768||el.clientHeight<600));camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);if(!latest.current.isolate&&!fp)fit(latest.current.view,amount);};const observer=new ResizeObserver(resize);observer.observe(el);
   const raycaster=new T.Raycaster(),pointer=new T.Vector2(),tap=new PointerTap(),worldBox=new T.Box3(),hitPoint=new T.Vector3();
   // Placing: only the open structure takes the pin, wherever the tap lands on it (ghosts are glass, not in the way).
   const hostMesh=()=>{const s=latest.current;return s.isolate&&s.selected.length===1?pickers[atlas.parts.findIndex(p=>p.id===s.selected[0])]:undefined;};
@@ -493,8 +507,20 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
     targets=[];if(amount>.45){const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5||(hasSolid&&p.system==='integumentary'))return;let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;for(let corner=0;corner<8;corner++){projected.set(p.bounds[(corner&1)?1:0][0]+data[i*4],p.bounds[(corner&2)?1:0][1]+data[i*4+1],p.bounds[(corner&4)?1:0][2]+data[i*4+2]).project(camera);const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);if(projected.z< -1||projected.z>1)return;targets.push({index:i,x:(projected.x+1)*el.clientWidth/2,y:(1-projected.y)*el.clientHeight/2,left,right,top,bottom});});}dirty=false;}
    if(popping)dirty=true;
   };animate();
-  const contextLost=(e:Event)=>{e.preventDefault();onError('The 3D session was paused by your device. Reload to continue.');};renderer.domElement.addEventListener('webglcontextlost',contextLost);
-  return()=>{disposed=true;if(poseRef)poseRef.current=null;abort.abort();cancelAnimationFrame(frame);observer.disconnect();publishedLayer.group.removeFromParent();publishedLayer.dispose();draftLayer.dispose();follower.remove();renderer.domElement.removeEventListener('pointerleave',leave);controls.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});env.dispose();shadowTexture.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();peekTag.remove();scalpelTag.remove();clearTimeout(singleTimer);labels.dispose();focusBlur.dispose();for(const type of ['pointerdown','keydown','wheel'])removeEventListener(type,stopFloat,{capture:true});renderer.dispose();renderer.domElement.remove();};
+  // The device can take the 3D session away, mostly while the tab is in the background and another app needs the memory
+  // (Nov 2026: 140 page loads, 96 of them right after the tab was hidden or left idle). Browsers usually give it back,
+  // often once the tab is shown again, and three.js then rebuilds its GPU copies on the next draw: so wait for that, and
+  // say the viewer stopped only when it isn't back a few seconds after the tab is visible.
+  let lostAt=0,giveUp=0;
+  const waitWhileVisible=()=>{if(!lostAt||giveUp||document.visibilityState!=='visible')return;giveUp=window.setTimeout(()=>{giveUp=0;if(disposed||!lostAt)return;
+   track('webgl_context_unrestored',{seconds:Math.round((performance.now()-lostAt)/1000)});onError('The 3D session was paused by your device. Reload to continue.');},RESTORE_WAIT);};
+  const contextLost=(e:Event)=>{e.preventDefault();if(disposed||lostAt)return;lostAt=performance.now();markGpuLost();
+   track('webgl_context_lost',{visible:document.visibilityState==='visible'?1:0});waitWhileVisible();};
+  const contextRestored=()=>{if(!lostAt)return;clearTimeout(giveUp);giveUp=0;
+   track('webgl_context_restored',{seconds:Math.round((performance.now()-lostAt)/1000)});lostAt=0;layoutKey='';lastState=null;dirty=true;};
+  renderer.domElement.addEventListener('webglcontextlost',contextLost);renderer.domElement.addEventListener('webglcontextrestored',contextRestored);
+  document.addEventListener('visibilitychange',waitWhileVisible);
+  return()=>{disposed=true;clearTimeout(giveUp);document.removeEventListener('visibilitychange',waitWhileVisible);if(poseRef)poseRef.current=null;abort.abort();cancelAnimationFrame(frame);observer.disconnect();publishedLayer.group.removeFromParent();publishedLayer.dispose();draftLayer.dispose();follower.remove();renderer.domElement.removeEventListener('pointerleave',leave);controls.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});env.dispose();shadowTexture.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();peekTag.remove();scalpelTag.remove();clearTimeout(singleTimer);labels.dispose();focusBlur.dispose();for(const type of ['pointerdown','keydown','wheel'])removeEventListener(type,stopFloat,{capture:true});renderer.dispose();renderer.domElement.remove();};
  },[atlas]);
  return <div className="scene" ref={host}/>;
 }

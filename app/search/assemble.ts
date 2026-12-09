@@ -1,9 +1,9 @@
-import {SYSTEMS,type SystemId} from '../anatomy';
+import {SYSTEMS,kindOf,type SystemId} from '../anatomy';
 import type {Entry,SearchIndex} from './atlas-index';
 import type {FeatureHit,Features} from './features';
 import type {Matched,Rescue,SystemTarget,Tier} from './match';
-import {tierOf} from './match';
-import {nameWords,sideOf,unsided,type Side} from './text';
+import {featureVariants,tierOf} from './match';
+import {nameWords,sideOf,singular,unsided,type Side} from './text';
 
 /** What the panel shows for a query, the same on the website and phones (the search handoff boards SFD/SFP 01–12).
  * Pure: the matched structures, the features call and the visitor's recent picks in, rows and lines out. */
@@ -42,7 +42,7 @@ const KIND:Record<SystemId,string>={skeletal:'Bone',muscular:'Muscle',cardiac:'H
 export const capitalise=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
 
 export function structureRow(e:Entry,kind:RowKind='structure'):Row{
- const meta=e.parent&&kind!=='recent'&&kind!=='starter'?`Part of ${e.parent}`:[KIND[e.system],e.region].filter(Boolean).join(' · ');
+ const meta=e.parent&&kind!=='recent'&&kind!=='starter'?`Part of ${e.parent}`:[kindOf(e.name,e.system,KIND[e.system]),e.region].filter(Boolean).join(' · ');
  return {id:`s:${e.key}`,kind:e.parent&&kind==='structure'?'part':kind,name:capitalise(e.name),meta,boldName:kind==='structure'||kind==='part',boldMeta:false,
   dot:kind==='recent'?undefined:dotFor(e.system),icon:kind==='recent'?'clock':undefined,entry:e};
 }
@@ -50,12 +50,15 @@ export function structureRow(e:Entry,kind:RowKind='structure'):Row{
 /** Pins for the same feature on the left and right copy are one row; a generic label ("Muscle belly") stays one row
  * per structure, because its meta says which. */
 export interface FoldedFeature {hit:FeatureHit;sides:Partial<Record<Side,FeatureHit>>;on:Entry|null;latinOnly:boolean;tier:Tier}
-export function foldFeatures(index:SearchIndex,hits:FeatureHit[],words:string[]):FoldedFeature[]{
+/** `also`: other wordings the pins call was asked with (featureVariants); a label matching one of them matched in
+ * English, not by its Latin name. */
+export function foldFeatures(index:SearchIndex,hits:FeatureHit[],words:string[],also:string[][]=[]):FoldedFeature[]{
  const byKey=new Map<string,FoldedFeature>();
  for(const h of hits){
   const part=index.parts.get(h.mesh);if(!part)continue;
   const on=index.byPart.get(h.mesh)??null,key=`${h.label.toLowerCase()}|${on?.key??h.mesh}`;
-  const side=sideOf(part.name),t=tierOf(nameWords(h.label).join(' '),nameWords(h.label),words);
+  const label=nameWords(h.label),phrase=label.join(' ');
+  const side=sideOf(part.name),t=[words,...also].reduce<number>((best,w)=>{const x=tierOf(phrase,label,w);return x>=0&&(best<0||x<best)?x:best;},-1);
   const latinOnly=t<0;
   const f=byKey.get(key)??{hit:h,sides:{},on,latinOnly,tier:(t<0?3:t) as Tier};
   if(side)f.sides[side]??=h;
@@ -87,7 +90,7 @@ export function assemble(index:SearchIndex,m:Matched|null,features:Features,{rec
  let rescue=m.rescue,hits=m.hits,exact=m.exact,parts=m.parts,feats=features.typed,words=m.query.match;
  if(rescue?.kind==='typo'&&features.typed.length){rescue=null;hits=[];exact=null;parts=[];}
  else if(rescue?.kind==='typo'){feats=features.fixed;words=rescue.shown.split(' ');}
- const folded=m.short?[]:foldFeatures(index,feats,words).slice(0,20);
+ const folded=m.short?[]:foldFeatures(index,feats,words,featureVariants(m.query.text).map(v=>v.split(' ').map(singular))).slice(0,20);
  const onExact=exact?folded.filter(f=>f.on===exact):[],other=folded.filter(f=>!onExact.includes(f));
  const sections:Section[]=[];
  if(m.system)sections.push({label:null,rows:[systemRow(m.system)]});
