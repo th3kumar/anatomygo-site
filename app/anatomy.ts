@@ -39,4 +39,19 @@ export const EXPLANATIONS:Record<string,string> = {
  'trachea':'The main airway connecting the larynx to the bronchi. Its cartilage supports keep the airway open during breathing.',
  'diaphragm':'A broad muscle separating the chest and abdomen. When it contracts, it increases chest volume and helps draw air into the lungs.',
 };
-export function explanation(name:string,system:SystemId){return EXPLANATIONS[name.toLowerCase()] ?? SYSTEMS.find(s=>s.id===system)?.description ?? '';}
+/** Parts BodyParts3D files under the skeleton that aren't bone (57 of its 296 skeletal parts, plus 7 muscles): what they
+ * are, and a line that fits them instead of the skeleton's "Bones form…". A user reported the IT band shown as "Bone"
+ * (Nov 2026). The muscles still draw in bone colour and follow the Skeleton switch until the model's own data is fixed. */
+const TISSUES:{test:RegExp,kind:string,description:string}[]=[
+ {test:/^(?:(?:left|right) )?(?:fibularis (?:longus|brevis|tertius)|tibialis (?:anterior|posterior)|levator scapulae|subscapularis)$/,kind:'Muscle',
+  description:SYSTEMS.find(x=>x.id==='muscular')!.description},
+ {test:/iliotibial tract/,kind:'Fascia',description:'A thick band of fascia down the outer thigh, from the hip bone to just below the knee. The gluteus maximus and tensor fasciae latae pull on it, and it steadies the hip and knee.'},
+ {test:/cartilage/,kind:'Cartilage',description:'Cartilage is firm, flexible connective tissue. It shapes parts such as the nose, the larynx and the front ends of the ribs, and lets them bend without breaking.'},
+ {test:/intervertebral dis[ck]/,kind:'Disc',description:'An intervertebral disc sits between two vertebrae. Its tough outer ring and soft centre absorb shock and let the spine bend and twist.'},
+ {test:/\btooth\b/,kind:'Tooth',description:'Teeth cut, tear and grind food. Each has a crown covered in enamel above the gum and roots held in a socket of the jaw bone.'},
+ {test:/gingiva/,kind:'Gum',description:'The gums (gingiva) are the soft tissue covering the tooth-bearing edges of the jaws. They seal around the neck of each tooth.'},
+];
+const tissue=(name:string,system:SystemId)=>system==='skeletal'?TISSUES.find(t=>t.test.test(name.toLowerCase())):undefined;
+/** What kind of thing a part is, for the card's and search's grey line: the system's word, or the tissue for the parts above. */
+export function kindOf(name:string,system:SystemId,fallback:string){return tissue(name,system)?.kind??fallback;}
+export function explanation(name:string,system:SystemId){return EXPLANATIONS[name.toLowerCase()] ?? tissue(name,system)?.description ?? SYSTEMS.find(s=>s.id===system)?.description ?? '';}
