@@ -1,0 +1,32 @@
+# Hourly health check for Ask AnatomyGo (scripts/ask-alerts.mjs): keeps one "ask-alert" issue open while something
+# is wrong (credit/key failures, self-pause, errors, slow answers, spend near the cap, abuse, many 👎), closed otherwise.
+# Needs the repository secret ASK_ALERTS_SERVICE_KEY (Supabase service-role key). Until it is set, or until the Ask
+# migration is applied, each run passes without checking anything. Scheduled runs happen on the default branch only.
+name: Ask alerts
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: ask-alerts
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ask-alerts.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ask-alerts.mjs
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          ASK_ALERTS_SERVICE_KEY: ${{ secrets.ASK_ALERTS_SERVICE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

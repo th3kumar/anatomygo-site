@@ -9,9 +9,9 @@ import {track} from '../analytics';
 /** "Thanks for your vote / Sign in so it counts." (film C1) and "Thanks, pin saved / Sign in to publish it with your
  * name." (K9): asked only after the action has landed, never before it. Google's own button signs in; Later keeps the
  * action on this device. The dialog closes itself when the page sees the new session. */
-const TEXT={vote:['Thanks for your vote','Sign in so it counts.'],pin:['Thanks, pin saved','Sign in to publish it with your name.'],report:['Report a problem','Sign in so we can review it.'],comment:['Join the conversation','Sign in to post your comment.']} as const;
+const TEXT={vote:['Thanks for your vote','Sign in so it counts.'],pin:['Thanks, pin saved','Sign in to publish it with your name.'],report:['Report a problem','Sign in so we can review it.'],comment:['Join the conversation','Sign in to post your comment.'],ask:['Keep asking','Sign in to ask more questions. It’s free.']} as const;
 export type SignInReason=keyof typeof TEXT;
-const ICON={vote:ThumbsUp,pin:Pin,report:Flag,comment:MessageCircle};
+const ICON={vote:ThumbsUp,pin:Pin,report:Flag,comment:MessageCircle,ask:MessageCircle};
 export function SignInDialog({kind,dark,onLater}:{kind:SignInReason;dark:boolean;onLater:()=>void}){
  const Icon=ICON[kind],kept=kind==='vote'||kind==='pin';
  const id=useId(),slot=useRef<HTMLDivElement>(null),[problem,setProblem]=useState(''),[ready,setReady]=useState(false);

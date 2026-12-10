@@ -7,10 +7,17 @@
   },
   "scripts": {
     "dev": "node scripts/prepare-assets.mjs && vite --host 127.0.0.1 --port 3016",
-    "build": "node scripts/prepare-assets.mjs && vite build && node scripts/build-seo.mjs",
+    "build": "node scripts/prepare-assets.mjs && vite build && node scripts/build-seo.mjs && node scripts/build-ask-pack.mjs",
     "build:vercel": "npm run build",
-    "check": "node scripts/check-analytics.mjs && node scripts/test-search.mjs && node scripts/check-contrast.mjs && tsc --noEmit && npm --prefix playground run typecheck",
+    "check": "node scripts/check-analytics.mjs && node scripts/test-search.mjs && node scripts/test-ask.mjs && node scripts/check-contrast.mjs && tsc --noEmit && npm --prefix playground run typecheck",
     "test:search": "node scripts/test-search.mjs",
+    "test:ask": "node scripts/test-ask.mjs",
+    "ask:pack": "node scripts/build-ask-pack.mjs",
+    "check:ask-retrieval": "node scripts/check-ask-retrieval.mjs",
+    "ask:bundle": "node scripts/build-ask-function.mjs",
+    "ask:smoke": "node scripts/smoke-ask-bundle.mjs",
+    "ask:dev": "node scripts/ask-dev.mjs",
+    "ask:try": "node scripts/ask-try.mjs",
     "build:viewer": "node scripts/prepare-assets.mjs && vite build"
   },
   "dependencies": {

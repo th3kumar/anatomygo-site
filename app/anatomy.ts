@@ -26,7 +26,13 @@ export interface Atlas {version:string;sex?:'male';source?:string;scope?:string;
 export type View = 'three-quarter'|'front'|'back'|'side';
 /** What the 3D scene shows. In focus (isolate), `neighbours` keeps nearby parts as grey ghosts, `labels` sets how pin
  * labels show (soft on About, full on Parts), `behind` shows pins on the far side, `hoverPin` lifts one label. */
-export interface SceneState {inspectorOpen?:boolean;explode:number;visible:SystemId[];selected:string[];isolate:boolean;view:View;rotate:boolean;reset:number;frame?:string;neighbours?:boolean;labels?:'off'|'soft'|'full';behind?:boolean;hoverPin?:string|null;seeThrough?:boolean}
+export interface SceneState {inspectorOpen?:boolean;explode:number;visible:SystemId[];selected:string[];isolate:boolean;view:View;rotate:boolean;reset:number;frame?:string;neighbours?:boolean;labels?:'off'|'soft'|'full';behind?:boolean;hoverPin?:string|null;seeThrough?:boolean;
+ /** Outside focus: frame these parts with the body still around them (Ask's "show", so a peel that follows is seen up
+  * close). Cleared by any pick; Reset and the view buttons go back to the whole body. */
+ look?:string[];
+ /** In focus on a structure of several meshes: the one whose pins show (pins live on one mesh). Unset, pins show only
+  * when a single mesh is selected. */
+ pinMesh?:string}
 export const DEFAULT_VISIBLE:SystemId[] = ['cardiac','sensory','skeletal','muscular','arterial','venous','nervous','respiratory','digestive','urinary','lymphatic','endocrine','reproductive','connective'];
 export const EXPLANATIONS:Record<string,string> = {
  'heart':'A muscular pump in the chest. Its right side sends blood to the lungs; its left side sends blood through the systemic circulation.',

@@ -50,6 +50,9 @@ import {arrival,keepPlace,keptPlace,type Place,type Pose} from './place';
 import {loadNewVersion,useNewVersion} from './update';
 import {introDue,markIntro,markUsed,peelMemory,visitorKind} from './peel';
 import {PeelIntro,PeelList,PeelSheet,PhoneScalpelRow,ScalpelTools} from './peel-ui';
+import {AskBox,AskPanel} from './ask/panel';
+import {useAsk} from './ask/use-ask';
+import {displayName,type Viewer} from './ask/bridge';
 // Touch screens pinch and tap; mice scroll and click.
 const coarse=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
 // Atlas names are lower case ("vascular tree"); the interface raises the first letter.
@@ -111,7 +114,9 @@ export default function Home(){
  const selectedParts=state.selected.map(id=>parts.get(id)).filter(p=>!!p),selected=selectedParts[0],system=SYSTEMS.find(s=>s.id===selected?.system);
  // Pins on an isolated single piece: published ones, then one community pin per remaining feature (marked as not yet reviewed).
  const [pinsVersion,setPinsVersion]=useState(0);
- const shown=useStructurePins(state.isolate&&selectedParts.length===1?selected.id:null,pinsVersion);
+ // Pins on one mesh: the single isolated piece, or the piece Ask chose inside a whole it isolated (state.pinMesh).
+ const pinsMesh=state.isolate?(selectedParts.length===1?selected.id:state.pinMesh&&state.selected.includes(state.pinMesh)?state.pinMesh:null):null;
+ const shown=useStructurePins(pinsMesh,pinsVersion);
  // The contribute list, in the card (film K6). It belongs to one structure, so it closes when that changes.
  const [contributing,setContributing]=useState(false);
  useEffect(()=>{setContributing(false);},[selected?.id,state.isolate]);
@@ -261,9 +266,9 @@ export default function Home(){
  // Picked from search: the rest of the body turns to glass so the structure shows wherever it sits (until Learn more,
  // another pick, or closing).
  const [seeThrough,setSeeThrough]=useState(false);
- const choose=(c:Concept,source:string,more:Params={})=>{if(scalpel)closeScalpel(source);setSeeThrough(source==='search');visit.current.structures.add(c.id);track('structure_selected',{...more,source,structure_id:c.id,system_id:parts.get(c.elements[0])?.system??'concept',count:bucket(c.elements.length)});setChosen(c);setState(s=>({...s,selected:c.elements,isolate:false,rotate:false}));setDetails(true);setPanel(null);};
+ const choose=(c:Concept,source:string,more:Params={})=>{if(scalpel)closeScalpel(source);setSeeThrough(source==='search');visit.current.structures.add(c.id);track('structure_selected',{...more,source,structure_id:c.id,system_id:parts.get(c.elements[0])?.system??'concept',count:bucket(c.elements.length)});setChosen(c);setState(s=>({...s,selected:c.elements,isolate:false,rotate:false,look:undefined,pinMesh:undefined}));setDetails(true);setPanel(null);};
  useEffect(()=>{if(!atlas)return;return registerAtlasTools(atlas,c=>flushSync(()=>choose(c,'agent')));},[atlas]);
- const choosePart=(id:string,source:string,more:Params={})=>{const p=parts.get(id);if(!p)return;if(scalpel)closeScalpel(source);setSeeThrough(false);visit.current.structures.add(id);track('structure_selected',{...more,source,structure_id:id,system_id:p.system,count:1});setChosen({id:p.conceptId,name:p.name,elements:[id]});setState(s=>({...s,selected:[id],isolate:false,rotate:false}));setDetails(true);setPanel(null);};
+ const choosePart=(id:string,source:string,more:Params={})=>{const p=parts.get(id);if(!p)return;if(scalpel)closeScalpel(source);setSeeThrough(false);visit.current.structures.add(id);track('structure_selected',{...more,source,structure_id:id,system_id:p.system,count:1});setChosen({id:p.conceptId,name:p.name,elements:[id]});setState(s=>({...s,selected:[id],isolate:false,rotate:false,look:undefined,pinMesh:undefined}));setDetails(true);setPanel(null);};
  const toggle=(id:SystemId)=>{setSeeThrough(false);visit.current.systems.add(id);track('system_toggled',{system_id:id,visible:state.visible.includes(id)?0:1});setDetails(false);setState(s=>({...s,selected:[],isolate:false,visible:s.visible.includes(id)?s.visible.filter(x=>x!==id):[...s.visible,id]}));};
  const reset=()=>{track('view_reset');restoreAll('reset');closeScalpel('reset');setState(s=>({...initial,visible:DEFAULT_VISIBLE,reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
  // Back where the tab was left (a reload, or the browser restoring the tab): the systems, the structure and how it was
@@ -314,7 +319,7 @@ export default function Home(){
  // The glide into focus moves parts under the pointer, so a third click right after (a double-click on top of a
  // first pick) is ignored instead of picking whatever slid there.
  const tapQuiet=useRef(0);
- const tapPart=(id:string)=>{if(performance.now()<tapQuiet.current)return;if(details&&state.selected.length===1&&state.selected[0]===id){if(!state.isolate){tapQuiet.current=performance.now()+600;learnMore('tap_again');}return;}choosePart(id,'tap');};
+ const tapPart=(id:string)=>{if(askQuiz.current){const q=askQuiz.current,hit=q.ids.includes(id);askChat.quizResult(q.turn,hit?'right':'wrong');track('ask_quiz_tapped',{right:hit?1:0});if(hit){askQuiz.current=null;choosePart(id,'quiz');}return;}if(performance.now()<tapQuiet.current)return;if(details&&state.selected.length===1&&state.selected[0]===id){if(!state.isolate){tapQuiet.current=performance.now()+600;learnMore('tap_again');}return;}choosePart(id,'tap');};
  const backToBody=(method?:string)=>{if(method)track('structure_closed',{mode:mode??'focus',method});setSeeThrough(false);setSelectedPin(null);setDetails(false);setState(s=>({...s,isolate:false}));setReturning(true);const token=++clearing.current;setTimeout(()=>{if(clearing.current===token)setReturning(false);},1100);setTimeout(()=>{if(clearing.current===token)setState(s=>s.isolate?s:{...s,selected:[]});},2050);};
  const closeCard=(method='button')=>{if(focused){backToBody(method);return;}track('structure_closed',{mode:mode??'peek',method});setSeeThrough(false);setDetails(false);setState(s=>({...s,selected:[],isolate:false}));};
  const closeFeature=(method:string)=>{setSelectedPin(null);setTab('parts');track('feature_closed',{method});};
@@ -341,6 +346,61 @@ export default function Home(){
  const undoPeel=(method:string)=>{const last=peeled[peeled.length-1];if(last)restorePart(last,method);};
  const togglePeelList=(source:string)=>{if(peelList){setPeelList(false);return;}if(!peeled.length)return;track('peel_list_opened',{source,count:bucket(peeled.length)});setPeelList(true);};
  const peeledItems=peeled.map(id=>({id,name:parts.get(id)?.name??id}));
+ // Ask AnatomyGo (docs/ask/README.md), behind ?ask=1 (kept for the tab; ?ask=0 drops it) or the site flag "ask". The tutor
+ // moves the model through `viewer`, which calls the same functions a visitor's taps do; askNow keeps it on the latest
+ // render's state, since the actions arrive while the answer streams.
+ const askWanted=useMemo(()=>{const q=new URLSearchParams(location.search).get('ask');try{if(q!==null)sessionStorage.setItem('anatomygo.ask',q==='0'?'0':'1');return sessionStorage.getItem('anatomygo.ask')==='1';}catch{return q==='1';}},[]);
+ const askFlag=useFlag('ask',!askWanted),askOn=askWanted||askFlag;
+ const [askOpen,setAskOpen]=useState(false),[askRest,setAskRest]=useState(0);
+ const askNow=useRef({atlas,parts,state,peeled,shown,selectedPin,choose,choosePart,peelPart,restorePart,reset});
+ askNow.current={atlas,parts,state,peeled,shown,selectedPin,choose,choosePart,peelPart,restorePart,reset};
+ const askQuiz=useRef<{ids:string[];turn:number}|null>(null),askProbe=useRef<((ids:string[])=>string[])|null>(null);
+ const viewer=useMemo<Viewer>(()=>{
+  const now=()=>askNow.current;
+  const same=(a:string[],b:string[])=>a.length===b.length&&a.every(x=>b.includes(x));
+  const conceptOf=(ids:string[])=>now().atlas?.concepts.find(c=>same(c.elements,ids));
+  const nameOf=(ids:string[])=>capitalise(conceptOf(ids)?.name??now().parts.get(ids[0])?.name??'this part');
+  // A search pick (peek), then Learn more if isolated: one structure, every one of its meshes.
+  const pick=(ids:string[],isolate:boolean,label?:string)=>{const c=now(),k=conceptOf(ids);
+   if(k)c.choose(k,'ask');else if(ids.length===1)c.choosePart(ids[0],'ask');else c.choose({id:ids[0],name:label?displayName(label):nameOf(ids),elements:ids},'ask');
+   setState(s=>isolate?{...s,isolate:true,explode:0,rotate:false}:{...s,look:ids});};
+  // Pins show on one isolated mesh; they arrive from the network, so wait (5 s at most) for that mesh's list.
+  const pinsOn=async(mesh:string)=>{const until=performance.now()+5000;
+   while(performance.now()<until){const c=now(),on=c.state.isolate&&(c.state.selected.length===1?c.state.selected[0]===mesh:c.state.pinMesh===mesh);
+    if(on&&(c.shown.pins.length||c.shown.error))return c.shown.error?null:c.shown.pins;await new Promise(r=>setTimeout(r,100));}
+   const c=now();return c.state.selected.includes(mesh)?c.shown.pins:null;};
+  // Pins of one mesh: inside the whole already in focus (the whole stays on screen), else that mesh on its own.
+  const focusMesh=(mesh:string)=>{const c=now();if(c.state.selected.length>1&&c.state.selected.includes(mesh))setState(s=>({...s,isolate:true,explode:0,rotate:false,pinMesh:mesh}));else pick([mesh],true);};
+  const kindOf=(p:PublishedPin)=>{const s=JSON.stringify(p.shape??'');return s.includes('"origin"')?'origin':s.includes('"insertion"')?'insertion':/^origins?\b/i.test(p.label)?'origin':/^insertions?\b/i.test(p.label)?'insertion':'landmark';};
+  return {
+   ready:()=>!!now().atlas,
+   // Nothing selected but the camera still framed on what Ask showed (after a peel): that is what "it" means.
+   scene:()=>{const c=now(),sel=c.state.selected.length?c.state.selected:(c.state.look??[]);return {visible:c.state.visible.slice(0,15),selected:sel.slice(0,400),isolate:c.state.isolate,peeled:c.peeled.slice(-200),pin:c.selectedPin};},
+   nameOf,
+   otherSide:ids=>{const n=nameOf(ids).toLowerCase(),side=/\b(right|left)\b/.exec(n);if(!side)return null;const want=n.replace(/\b(right|left)\b/,side[1]==='right'?'left':'right'),c=now().atlas?.concepts.find(x=>x.name.toLowerCase()===want);return c?c.elements:null;},
+   show:(ids,label)=>pick(ids,false,label),
+   isolate:(ids,label)=>pick(ids,true,label),
+   probe:ids=>askProbe.current?.(ids)??[],
+   quiz:ids=>{const c=now();for(const id of ids)if(c.peeled.includes(id))c.restorePart(id,'ask');setDetails(false);setSelectedPin(null);setState(s=>({...s,selected:[],isolate:false,look:ids}));},
+   ghost:on=>setFocusOptions(o=>({...o,neighbours:on})),
+   only:systems=>{setDetails(false);setState(s=>({...s,visible:systems,selected:[],isolate:false}));},
+   // The scene never peels what is selected: let go of it first (the camera's look stays), then peel.
+   peel:ids=>{const c=now();if(c.state.selected.some(id=>ids.includes(id))){setDetails(false);setSelectedPin(null);setState(st=>({...st,selected:[],isolate:false}));}for(const id of ids)c.peelPart(id,'ask');},
+   restore:ids=>{for(const id of ids)now().restorePart(id,'ask');},
+   reset:()=>now().reset(),
+   openPins:async(mesh,kinds)=>{focusMesh(mesh);const pins=await pinsOn(mesh);if(!pins)return null;setTab('parts');
+    const want=kinds.filter(k=>k!=='all'),match=pins.filter(p=>!want.length||(want as string[]).includes(kindOf(p))),one=want.length===1&&match.length===1?match[0]:null;
+    if(one)setSelectedPin(one.id);return {count:match.length,opened:one?{id:one.id,label:one.label}:null};},
+   openPin:async(mesh,pin)=>{focusMesh(mesh);const p=(await pinsOn(mesh))?.find(x=>x.id===pin);if(!p)return null;setSelectedPin(p.id);return {label:p.label};},
+  };
+ },[]);
+ // Signed in: 15 questions a day instead of 3. The function checks this token with Supabase Auth itself.
+ const askToken=useRef<string|null>(null);askToken.current=session?.access_token??null;
+ const askChat=useAsk(viewer,askOn,()=>askToken.current,session?.access_token??null);
+ const openAsk=(q:string|null,source:string)=>{setPanel(null);if(!askOpen){askChat.opened(source);askChat.refresh();}setAskOpen(true);track('ask_opened',{source});if(q)void askChat.send(q,source);};
+ const closeAsk=()=>{askChat.closed();setAskOpen(false);track('ask_closed',{turns:bucket(askChat.turns.length)});};
+ // "Quiz me": the next tap on the model is the answer, while the panel is open.
+ useEffect(()=>{const t=askChat.turns.at(-1);askQuiz.current=askOpen&&t?.quiz?.result==='waiting'?{ids:t.quiz.ids,turn:t.id}:null;},[askChat.turns,askOpen]);
  // Esc closes the Peeled list, else puts the scalpel down (before any other Esc). Ctrl/Cmd+Z puts back the last part.
  useEffect(()=>{const key=(e:KeyboardEvent)=>{
   const typing=e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement;
@@ -393,7 +453,7 @@ export default function Home(){
  const tap=coarse?'Tap':'Click',inspecting=details&&selectedParts.length>0;
  // Body chrome waits for the camera to land after Back; focus chrome arrives as the Learn more move lands.
  const bodyDelay=returning?.75:0,focusDelay=phone?.7:.8;
- const sceneState={...state,seeThrough:seeThrough&&state.selected.length>0&&state.explode<.05,inspectorOpen:inspecting,neighbours:focusOptions.neighbours,behind:focusOptions.behind,labels:(!focusOptions.labels?'off':mode==='focus'&&tab==='about'?'soft':'full') as 'off'|'soft'|'full',hoverPin,frame:`${mode}:${tab}:${focused?1:0}:${phone?sheetRest:0}:${cardMini?1:0}`};
+ const sceneState={...state,seeThrough:seeThrough&&state.selected.length>0&&state.explode<.05,inspectorOpen:inspecting,neighbours:focusOptions.neighbours,behind:focusOptions.behind,labels:(!focusOptions.labels?'off':mode==='focus'&&tab==='about'?'soft':'full') as 'off'|'soft'|'full',hoverPin,frame:`${mode}:${tab}:${focused?1:0}:${phone?sheetRest:0}:${cardMini?1:0}:${askOpen?askRest:0}`};
  const hintId=scalpel?'scalpel':state.explode>.8?'pan':inspecting?'switch':'learn';
  const peeledShown=state.isolate?0:peeled.filter(id=>{const p=parts.get(id);return !!p&&state.visible.includes(p.system)&&!state.selected.includes(id);}).length;
  const systemsBody=<SystemsBody systems={activeSystems} allSet={systemIds} counts={counts} visible={state.visible} shown={visibleCount-peeledShown} peeled={peeled.length} explode={state.explode} onPreset={applyPreset} onToggle={toggle} onOnly={showOnly} onExplode={explodeTo}/>;
@@ -438,7 +498,7 @@ export default function Home(){
  const laterIntro=(method:string)=>{setIntro(false);markIntro('later');track('peel_intro_dismissed',{method,visitor:visitorKind(peelMem),seconds:introSeconds()});};
  const scalpelTools=<ScalpelTools on={scalpel} count={peeled.length} fresh={scalpelFresh} listOpen={peelList} onToggle={()=>scalpel?closeScalpel('button'):openScalpel('button')} onCount={()=>togglePeelList('dock')} onUndo={()=>undoPeel('undo')}/>;
  return <LazyMotion features={domMax} strict><MotionConfig reducedMotion="user"><main className={`studio ${phone?'is-phone':'is-desk'} ${scalpel?'is-scalpel':''} ${peeled.length&&!focused?'has-peels':''}`}>
-  {atlas&&<AnatomyScene startPose={place?.pose} poseRef={poseRef} peeled={peeled} scalpel={scalpel} onPeel={peelPart} onScalpelTap={t=>{if(t.kind==='single')scalpelRun.current.singles++;}} pins={scenePins} selectedPin={mode==='place'?null:selectedPin} onPinSelect={id=>{if(draft)return;if(id.startsWith('draft:')){const k=keptHere.find(x=>`draft:${x.request}`===id);if(k)resume(k);return;}selectPin(id,'model');setDetails(true);}}
+  {atlas&&<AnatomyScene startPose={place?.pose} poseRef={poseRef} probeRef={askProbe} peeled={peeled} scalpel={scalpel} onPeel={peelPart} onScalpelTap={t=>{if(t.kind==='single')scalpelRun.current.singles++;}} pins={scenePins} selectedPin={mode==='place'?null:selectedPin} onPinSelect={id=>{if(draft)return;if(id.startsWith('draft:')){const k=keptHere.find(x=>`draft:${x.request}`===id);if(k)resume(k);return;}selectPin(id,'model');setDetails(true);}}
    placing={mode==='place'&&draft?{anchor:draft.anchor,invalid:invalidTris}:null}
    onPlace={r=>{if('refused' in r){setRefused(r.refused);track('pin_refused',{reason:r.refused,practice:0});return;}setRefused(null);if(!r.moved)track('pin_placed',{kind:draft?.anchor?'moved':'placed',practice:0});setDraft(d=>d&&{...d,anchor:r.anchor});}} atlas={atlas} light={light} dark={dark} state={sceneState} onSelect={tapPart} onProgress={n=>{setProgress(n);load.current.progress=n;try{sessionStorage.setItem(LOADING,progressBucket(n));}catch{}if(n===100){setError('');if(!ready.current){ready.current=true;usable.current=true;try{sessionStorage.removeItem(LOADING);}catch{}track('atlas_ready',{duration_ms:Math.round(performance.now()),load_ms:loadMs(),...modelTransfer(storedChunks()),...deviceHints()});}}}} priority={linked} onLoadingTap={t=>{if(loadingTaps.current++<30)track('loading_tap',{result:t.result,progress:progressBucket(load.current.progress),...(t.waitMs===undefined?{}:{seconds:secondsBucket(t.waitMs/1000)}),...(t.reason?{reason:t.reason}:{})});}} onMilestone={m=>{if(m==='priority')setLinkedReady(true);else if(m==='view')setViewReady(true);else{usable.current=true;setOuterIn(true);try{sessionStorage.removeItem(LOADING);}catch{}track('atlas_outer_ready',{arrival:arrival(),duration_ms:Math.round(performance.now()),load_ms:loadMs(),...modelTransfer(storedChunks()),...deviceHints()});}}} onPerf={p=>track('render_perf',{fps:fpsBucket(1000/p.frameMs),frame_ms:Math.round(p.frameMs*10)/10,render_ms:Math.round(p.renderMs*10)/10,...deviceHints()})} onError={failed}/>}
   <AnimatePresence>{lighting&&<LightPad key="light" light={light} onMove={setLight} onReset={()=>{track('lighting_reset');setLight(DEFAULT_LIGHT);}} onDone={closeLighting}/>}</AnimatePresence>
@@ -465,7 +525,7 @@ export default function Home(){
   </>}</AnimatePresence>
   <AnimatePresence>{phone&&peelList&&<PeelSheet key="peel-sheet" items={peeledItems} onRestore={id=>restorePart(id,'list')} onAll={()=>restoreAll('list')} onClose={()=>setPeelList(false)}/>}</AnimatePresence>
   <AnimatePresence>{intro&&<m.div key="peel-intro" exit={{opacity:0,transition:tween('in',.16)}}><PeelIntro phone={phone} onTry={tryIntro} onDone={()=>setIntro(false)} onLater={laterIntro}/></m.div>}</AnimatePresence>
-  <AnimatePresence>{panel==='search'&&<SearchPanel key="search" phone={phone} query={query} setQuery={setQuery} panel={search.panel} words={searchWords} asked={search.asked} onPick={chooseRow} onLiteral={search.searchLiteral} onAsk={search.ask} onClose={()=>setPanel(null)}/>}</AnimatePresence>
+  <AnimatePresence>{panel==='search'&&<SearchPanel key="search" phone={phone} query={query} setQuery={setQuery} panel={search.panel} words={searchWords} asked={search.asked} onPick={chooseRow} onLiteral={search.searchLiteral} onAsk={search.ask} onClose={()=>setPanel(null)} tutor={askOn&&askChat.status==='on'?{paused:false,signIn:askChat.needsSignIn,onAsk:q=>openAsk(q,'search')}:null}/>}</AnimatePresence>
   {phone
    ?<>
     <Arrive ready={chromeReady&&!error&&!inspecting&&!about} delay={bodyDelay} edge={sideways?'left':'right'} order={1} className="view-dock is-phone" data-inset={inspecting?undefined:sideways?'left':'right'}><ViewPill vertical view={state.view} explode={state.explode} rotate={state.rotate} lighting={lighting} onView={setView} onRotate={()=>{track('display_toggled',{setting:'rotate',on:state.rotate?0:1});setState(s=>({...s,rotate:!s.rotate}));}} onLight={toggleLighting}/></Arrive>
@@ -495,7 +555,7 @@ export default function Home(){
   </m.div>}</AnimatePresence>
   {error&&(()=>{const [title,line]=problem(error);return <div className="panel error-card" role="alert"><h2 className="t-title">{title}</h2><p className="t-body2">{line}</p><button type="button" className="btn-accent" onClick={()=>location.reload()}>Try again</button></div>;})()}
   <AnimatePresence>{about?<AboutCard key="about" phone={phone} onClose={()=>closeAbout('button')} pages={aboutPages}
-   profile={session?{name:me??'',page:<Profile name={me??''} email={session.user.email??''} onSave={saveName} onSignOut={()=>void signOut()} onReview={admin?()=>{setAbout(false);setReview(true);track('display_toggled',{setting:'review_queue',on:1});}:undefined}/>}:null}/>:mode&&facts&&<StructureCard key="card" mode={mode} phone={phone} facts={facts} tab={tab} onTab={(t,method)=>{setTab(t);track('display_toggled',{setting:`tab_${t}`,on:1,method});}}
+   profile={session?{name:me??'',page:<Profile name={me??''} email={session.user.email??''} onSave={saveName} onSignOut={()=>void signOut()} onReview={admin?()=>{setAbout(false);setReview(true);track('display_toggled',{setting:'review_queue',on:1});}:undefined}/>}:null}/>:!askOpen&&mode&&facts&&<StructureCard key="card" mode={mode} phone={phone} facts={facts} askBox={askOn&&askChat.status==='on'&&mode==='peek'?<AskBox kind={facts.kind} onAsk={(q,source)=>openAsk(q,source)}/>:undefined} tab={tab} onTab={(t,method)=>{setTab(t);track('display_toggled',{setting:`tab_${t}`,on:1,method});}}
    members={selectedParts.length>1?selectedParts.map(p=>({id:p.id,name:p.name})):[]} pins={shown.pins} pinsLoading={state.isolate&&!shown.pins.length&&!shown.error&&!!featureCounts?.pinned} pinsError={shown.error}
    pin={viewPin??null} counterpart={counterpart} pinHref={pinHref}
    menu={menuFor}
@@ -518,6 +578,9 @@ export default function Home(){
    onPin={(id,method)=>selectPin(id,'list',method)} onPinClose={()=>closeFeature('button')} onHoverPin={setHoverPin}
    onMember={(id,rank)=>{choosePart(id,'list',{list:'members',index:rank});setState(s=>({...s,isolate:true}));}} onCounterpart={()=>{if(counterpart){choosePart(counterpart.id,'list');if(focused)setState(s=>({...s,isolate:true}));}}}
    onRest={setSheetRest} onMinimise={setCardMini} onContribute={source=>{seeTips('entry','features');track('playground_opened',source==='home_pin'?{source:'home_pin'}:{source:'details',count:bucket(featureTotal??0)});}}/>}</AnimatePresence>
+  {askOpen&&!about&&<AskPanel ask={askChat} phone={phone} subject={selected?{name:facts?.title??capitalise(selected.name),color:system?.color??'var(--text-3)'}:null} loading={loaded?null:progress}
+   onClose={closeAsk} onTerm={t=>{viewer.show(t.ids);track('ask_term_opened');}} onPin={(pin,mesh)=>{void viewer.openPin(mesh,pin);track('ask_cite_opened');}}
+   onRest={setAskRest} onQuizShow={ids=>viewer.show(ids)} onSignIn={()=>{setCloudOn(true);setAsk('ask');track('sign_in_prompted',{reason:'ask'});}}/>}
   <AnimatePresence>{updateOffer&&<m.section key="update" className="panel update-card" role="status" initial={{opacity:0,y:-14}} animate={{opacity:1,y:0,transition:spring.card}} exit={{opacity:0,y:-8,transition:tween('in',.16)}}>
    <h2 className="t-body">New version ready</h2>
    <button type="button" className="btn-quiet" onClick={()=>{track('update_dismissed');setUpdateLater(updateOffer);}}>Later</button>

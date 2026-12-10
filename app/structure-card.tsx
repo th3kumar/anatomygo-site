@@ -45,6 +45,8 @@ interface Props {
  members:{id:string;name:string}[];pins:PublishedPin[];pinsLoading:boolean;pinsError:string;
  pin:PublishedPin|null;counterpart:{id:string;name:string}|null;
  needsPin:OpenFeature[];placeView?:ReactNode;
+ /** Ask AnatomyGo's box under Learn more in the peek (designs of 10 Dec), when the tutor is offered. */
+ askBox?:ReactNode;
  /** Pins kept on this device for this structure, and your public name (for "Added by you"). */
  kept:{request:string;kind:string;landmark:string|null;label:string}[];me:string|null;onResume:(request:string)=>void;
  /** Sends the pin's link: the share sheet on phones, the clipboard elsewhere. */
@@ -178,6 +180,7 @@ export function StructureCard(p:Props){
  const peek=<m.div key={`peek-${facts.reference}`} ref={peekBody} className="card-page card-peek" custom={c} variants={pageV} initial="enter" animate="center" exit={{opacity:0,transition:tween('in',.12)}}>
   <p className="t-body2 clamp-2">{facts.description}</p>
   <button type="button" className="learn-more" onClick={p.onLearnMore}><span className="learn-more-in">Learn more<ChevronRight size={18}/></span></button>
+  {p.askBox}
  </m.div>;
 
  // Phones swipe between the tabs (a pager); a desktop switches on a click.
