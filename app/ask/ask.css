@@ -1,0 +1,155 @@
+/* Ask AnatomyGo panel. Measures from the designs (ui-handoff-2026-12-10/src/*.inner.html); colours from tokens.css only,
+ * so it follows the light and dark themes like the structure card. */
+.ask-panel{position:fixed;right:24px;top:76px;bottom:24px;width:392px;z-index:30;display:flex;flex-direction:column;overflow:hidden;
+ border-radius:22px;background:var(--panel);border:1px solid var(--panel-line);box-shadow:var(--panel-shadow);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
+ font-family:var(--font);color:var(--text);animation:ask-in var(--t-enter) var(--ease-out)}
+@keyframes ask-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ask-panel{animation:none}}
+.ask-panel.is-phone{left:0;right:0;top:auto;bottom:0;width:auto;max-height:none;border-radius:var(--r-sheet) var(--r-sheet) 0 0;border-bottom:0;
+ /* Solid on phones: no backdrop blur over WebGL there, so see-through glass let pin labels show through the text. */
+ background:var(--panel-solid);box-shadow:var(--sheet-shadow);padding-bottom:env(safe-area-inset-bottom);touch-action:none;animation:none}
+.ask-panel.is-phone .ask-b{touch-action:pan-y}
+.ask-panel.is-phone .ask-sug{touch-action:pan-x}
+.ask-panel .grab{position:static;transform:none;display:block;pointer-events:none;width:36px;height:5px;border-radius:999px;background:var(--hair-3);margin:8px auto 0;flex:none}
+.ask-h{display:flex;align-items:center;gap:10px;padding:14px 12px 12px 18px;border-bottom:1px solid var(--hair);flex:none}
+.ask-panel.is-phone .ask-h{border-bottom:0;padding:10px 12px 4px 20px}
+.ask-title{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.ask-beta{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;border:1px solid var(--accent-line);color:var(--accent-text);font-size:11px;font-weight:600;letter-spacing:.02em;flex:none}
+.ask-flex{flex:1}
+.ask-icon{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:10px;background:transparent;color:var(--text-3);cursor:pointer}
+.ask-icon:hover{background:var(--fill-hover);color:var(--text)}
+.ask-b{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:16px 18px 14px;
+ mask-image:linear-gradient(180deg,transparent 0,#000 40px,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 40px,#000 calc(100% - 18px),transparent)}
+.ask-b>:first-child{margin-top:auto}
+.ask-b{position:relative}
+.ask-panel.is-phone .ask-b{padding:8px 20px 6px}
+.ask-turn{display:flex;flex-direction:column;gap:14px}
+.ask-turn.is-old .ask-q,.ask-turn.is-old .ask-a{opacity:.5}
+.ask-turn.is-old .ask-did,.ask-turn.is-old .ask-quiz{display:none}
+.ask-q-wrap{align-self:flex-end;max-width:84%;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.ask-q{margin:0;padding:10px 14px;border-radius:16px 16px 5px 16px;background:var(--fill-2);font-size:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.ask-unsent{margin:0;font-size:12px;color:var(--text-3)}
+.ask-a{margin:0;font-size:14.5px;line-height:1.58;color:var(--text-2)}
+.ask-panel.is-phone .ask-a{font-size:15px}
+.ask-term{all:unset;cursor:pointer;color:var(--accent-text);border-bottom:1px dashed var(--accent-line)}
+.ask-term:hover,.ask-term:focus-visible{border-bottom-style:solid}
+.ask-term:focus-visible,.ask-cite:focus-visible,.ask-chip:focus-visible,.ask-lnk:focus-visible{outline:2px solid var(--focus-line);outline-offset:2px;border-radius:4px}
+.ask-cite{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin:0 1px;border-radius:50%;vertical-align:1px;color:var(--accent-text);background:var(--accent-fill)}
+.ask-did{border-radius:12px;background:var(--tile);border:1px solid var(--tile-line);padding:8px 10px 8px 12px;display:flex;flex-direction:column;gap:2px}
+.ask-did-h{margin:0;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3);padding:2px 0 4px}
+.ask-did-r{margin:0;display:flex;align-items:center;gap:8px;min-height:26px;font-size:13px;color:var(--text-2)}
+.ask-did-r svg{flex:none;color:var(--accent)}
+.ask-did-r.is-fail svg{color:#d9973a}
+.ask-did-r.is-info svg{color:var(--text-3)}
+.ask-lnk{margin-left:auto;border:0;background:none;padding:2px 0;font:600 12px var(--font);color:var(--accent-text);cursor:pointer;white-space:nowrap}
+.ask-unsent .ask-lnk{margin-left:0}
+.ask-sug{display:flex;flex-wrap:wrap;gap:8px}
+.ask-panel.is-phone .ask-sug{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 85%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent)}
+.ask-chip{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:999px;background:var(--fill);border:1px solid var(--hair-3);color:var(--text);font:500 13px var(--font);white-space:nowrap;cursor:pointer;flex:none}
+.ask-chip:hover{background:var(--fill-hover);border-color:var(--accent-line)}
+.ask-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--text-3)}
+.ask-dot.is-origin{background:#d2564e}
+.ask-dot.is-insertion{background:#5b8bc4}
+.ask-small{margin:0;font-size:12px}
+.ask-wait{display:flex;align-items:center;gap:10px;min-height:22px}
+.ask-typing{display:inline-flex;gap:4px;align-items:center;height:20px}
+.ask-typing i{width:6px;height:6px;border-radius:50%;background:var(--text-3);animation:ask-dot 1.2s infinite ease-in-out}
+.ask-typing i:nth-child(2){animation-delay:.15s}.ask-typing i:nth-child(3){animation-delay:.3s}
+@keyframes ask-dot{0%,80%,100%{opacity:.3}40%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ask-typing i{animation:none;opacity:.6}}
+.ask-note{display:flex;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid var(--hair-3);background:var(--tile)}
+.ask-note.is-warn{border-color:rgba(217,151,58,.55);background:rgba(217,151,58,.08)}
+.ask-note.is-warn .ask-note-ic{color:#d9973a}
+.ask-note.is-fail{border-color:rgba(210,86,78,.45);background:rgba(210,86,78,.07)}
+.ask-note.is-fail .ask-note-ic{color:#d2564e}
+.ask-note-ic{flex:none;padding-top:1px;color:var(--text-3)}
+.ask-note-t{margin:0;font-size:14px;font-weight:600}
+.ask-note-b{margin:2px 0 0;font-size:13px;line-height:1.45;color:var(--text-2)}
+.ask-note-act{display:flex;align-items:center;gap:12px;margin-top:10px}
+.ask-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;background:var(--fill);border:1px solid var(--hair-3);color:var(--text);font:600 13px var(--font);cursor:pointer}
+.ask-btn:hover{background:var(--fill-hover)}
+.ask-btn-wide{width:100%;height:40px;margin-top:10px}
+.ask-btn-text{border:0;background:none;color:var(--text-2);font:600 13px var(--font);padding:6px 4px;cursor:pointer}
+.ask-btn-text.is-accent{color:var(--accent-text)}
+.ask-limit{padding:16px;border-radius:16px;border:1px solid var(--hair-3);background:var(--tile)}
+.ask-limit-t{margin:0;font-size:15px;font-weight:600}
+.ask-quiz{border-radius:16px;background:var(--accent-fill);border:1px solid var(--accent-line);padding:14px 14px 10px;display:flex;flex-direction:column;gap:6px}
+.ask-quiz-n{margin:0;font-size:12px;font-weight:600;color:var(--accent-text)}
+.ask-quiz-q{margin:0;font-size:17px;font-weight:600;line-height:1.3;letter-spacing:-.01em}
+.ask-quiz .t-meta{margin:0}
+.ask-quiz-act{display:flex;align-items:center;gap:4px;margin-top:4px}
+.ask-f{padding:10px 14px 14px;flex:none}
+.ask-ctx-row{display:flex;align-items:center;gap:8px;margin:0 2px 8px}
+.ask-ctx-row .t-meta{font-size:12px}
+.ask-ctx{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;background:var(--fill);border:1px solid var(--hair-3);font-size:12px;font-weight:500;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%}
+.ask-left{margin:0 2px 8px;font-size:12px;color:#c08a2e}
+.ask-cmp{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--fill);border:1px solid var(--hair-3)}
+.ask-cmp:focus-within{border-color:var(--focus-line);box-shadow:0 0 0 3px var(--focus-halo)}
+.ask-cmp.is-over{border-color:rgba(210,86,78,.6)}
+.ask-cmp textarea,.ask-cmp input{flex:1;min-width:0;border:0;background:transparent;color:var(--text);font:400 14px/1.4 var(--font);resize:none;outline:none;max-height:7.5em;field-sizing:content;padding:6px 0}
+.ask-cmp textarea::placeholder,.ask-cmp input::placeholder{color:var(--text-3)}
+.ask-send{width:36px;height:36px;border-radius:10px;border:1px solid var(--accent-line);background:var(--accent-fill);color:var(--accent-on);display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;align-self:flex-end}
+.ask-send:disabled{opacity:.45;cursor:default}
+.ask-timer{flex:none;align-self:center;font:500 12px var(--font);color:var(--text-3);padding:3px 7px;border:1px solid var(--hair-3);border-radius:7px;font-variant-numeric:tabular-nums}
+.ask-count{margin:6px 4px 0;font-size:12px;color:var(--text-3)}
+.ask-count.is-over{color:#d2564e}
+.ask-disc{margin:8px 0 0;font-size:12px;text-align:center}
+.ask-empty{display:flex;flex-direction:column;gap:12px}
+.ask-loading{display:grid;grid-template-columns:1fr auto;gap:6px 8px;margin-top:6px}
+.ask-bar{grid-column:1/-1;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
+.ask-bar i{display:block;height:100%;background:var(--accent);border-radius:4px;transition:width .3s var(--ease-out)}
+/* The Ask box on a structure card. */
+.ask-box{display:flex;flex-direction:column;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--hair)}
+.ask-cmp.is-small{min-height:44px;padding:4px 4px 4px 12px}
+.ask-box-ic{color:var(--text-3);flex:none}
+/* Phone: the sheet tucked to one line while the model shows a peel. */
+.ask-tuck{position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;display:flex;align-items:center;gap:12px;padding:10px 14px 10px 10px;border-radius:18px;
+ border:1px solid var(--panel-line);background:var(--panel-solid);box-shadow:var(--panel-shadow);color:var(--text);font-family:var(--font);text-align:left;cursor:pointer}
+.ask-tuck-ic{width:36px;height:36px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;background:var(--accent-fill);color:var(--accent-on);flex:none}
+.ask-tuck-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ask-tuck-t{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ask-tuck .t-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* The tutor row at the top of search results (design 1; paused: "App · Ask paused"). */
+.search-tutor{display:flex;align-items:center;gap:12px;min-height:56px;margin:0 0 6px;padding:8px 12px;border-radius:12px;border:1px solid transparent;cursor:pointer;list-style:none}
+.search-tutor.is-active{background:var(--accent-fill);border-color:var(--accent-line)}
+.search-tutor.is-paused{cursor:default;opacity:.7}
+.search-tutor-ic{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;background:var(--fill-2);color:var(--accent-text);flex:none}
+.search-tutor-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.search-tutor-name{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+
+/* Feedback: a vote under each answer, the form at the daily limit. */
+.ask-vote{display:flex;align-items:center;gap:2px;margin-top:-6px}
+.ask-vote .t-meta{font-size:12px;margin-right:4px}
+.ask-vote .ask-icon{width:28px;height:28px}
+.ask-vote-done{margin:-6px 0 0;font-size:12px;color:var(--text-3)}
+.ask-vote-note{display:flex;flex-direction:column;gap:8px}
+.ask-vote-note textarea,.ask-limit-form textarea{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--hair-3);background:var(--fill);color:var(--text);font:400 13px/1.45 var(--font);padding:8px 10px;resize:vertical}
+.ask-vote-note textarea:focus,.ask-limit-form textarea:focus{outline:none;border-color:var(--focus-line);box-shadow:0 0 0 3px var(--focus-halo)}
+.ask-limit-form{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.ask-limit-q{margin:0;font-size:13px;font-weight:600}
+.ask-scale{display:flex;gap:6px}
+.ask-scale-n{flex:1;height:36px;border-radius:10px;border:1px solid var(--hair-3);background:var(--fill);color:var(--text);font:600 14px var(--font);cursor:pointer}
+.ask-scale-n.is-on{background:var(--accent-fill);border-color:var(--accent-line);color:var(--accent-on)}
+.ask-scale-ends{display:flex;justify-content:space-between;font-size:11px;margin-top:-4px}
+.ask-btn.is-accent{background:var(--accent-fill);border-color:var(--accent-line);color:var(--accent-on)}
+.ask-btn:disabled{opacity:.5;cursor:default}
+.ask-thanks{margin-top:10px}
+
+/* Phone sheet: the handle (a button: tap to step the height, arrows on a keyboard) and the one-line peek. */
+.ask-grab{all:unset;display:flex;justify-content:center;align-items:flex-start;height:22px;flex:none;cursor:grab;-webkit-tap-highlight-color:transparent}
+.ask-grab:focus-visible .grab{background:var(--focus-line)}
+.ask-panel.is-phone .ask-grab .grab{margin:8px auto 0}
+.ask-peek{all:unset;display:flex;align-items:center;gap:12px;padding:0 16px 12px 14px;cursor:pointer;flex:none;min-height:40px}
+.ask-peek .ask-tuck-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ask-peek .ask-tuck-t{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ask-peek .t-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ask-panel.is-peek .ask-h,.ask-panel.is-peek .ask-b,.ask-panel.is-peek .ask-f{display:none}
+/* Half height: a slimmer footer, so the answer gets the room. */
+.ask-panel.is-half .ask-disc{margin-top:6px}
+.ask-panel.is-phone .ask-f{padding:8px 14px 10px}
+
+/* Signed out, today's questions used: the composer gives way to signing in; chips would only lead back here. */
+.ask-locked{padding:14px;border-radius:16px;border:1px solid var(--hair-3);background:var(--tile)}
+.ask-panel.is-locked .ask-sug{display:none}
+
+.ask-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:-1px}

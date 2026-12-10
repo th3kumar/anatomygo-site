@@ -37,7 +37,11 @@ const STAGE={light:{clear:'#f1f0ec',alpha:0,ring:0x8c969f,ringOpacity:.4,inner:0
 export interface LoadingTap {result:'answered'|'missed'|'held'|'resolved'|'dropped';waitMs?:number;reason?:'moved'|'replaced'|'timeout'}
 /** Placing a pin: where it is so far, and the structure's unusable triangles. A tap reports a new spot (or why not), a drag of the pin reports a nudge. */
 export type PlaceResult={anchor:Anchor;moved:boolean}|{refused:'miss'|'back_face'|'degenerate'};
-interface Props {pins:PublishedPin[];selectedPin:string|null;onPinSelect:(id:string)=>void;placing?:{anchor:Anchor|null;invalid:number[]}|null;onPlace?:(r:PlaceResult)=>void;atlas:Atlas;state:SceneState;light:Light;dark:boolean;onSelect:(id:string)=>void;onProgress:(n:number)=>void;onError:(s:string)=>void;onPerf?:(p:{frameMs:number;renderMs:number})=>void;onMilestone?:(m:'outer'|'view'|'priority')=>void;priority?:string[];onLoadingTap?:(t:LoadingTap)=>void;startPose?:Pose|null;poseRef?:{current:(()=>Pose|null)|null};peeled?:string[];scalpel?:boolean;onPeel?:(id:string,method:'double_click'|'double_tap')=>void;onScalpelTap?:(t:ScalpelTap)=>void}
+interface Props {
+ /** Set by the scene: the parts now in front where the given parts are on screen (peeled and hidden ones skipped), nearest
+  * first. Ask uses it after a peel ("now in view") and for "peel the next layer". */
+ probeRef?:{current:((ids:string[])=>string[])|null};
+ pins:PublishedPin[];selectedPin:string|null;onPinSelect:(id:string)=>void;placing?:{anchor:Anchor|null;invalid:number[]}|null;onPlace?:(r:PlaceResult)=>void;atlas:Atlas;state:SceneState;light:Light;dark:boolean;onSelect:(id:string)=>void;onProgress:(n:number)=>void;onError:(s:string)=>void;onPerf?:(p:{frameMs:number;renderMs:number})=>void;onMilestone?:(m:'outer'|'view'|'priority')=>void;priority?:string[];onLoadingTap?:(t:LoadingTap)=>void;startPose?:Pose|null;poseRef?:{current:(()=>Pose|null)|null};peeled?:string[];scalpel?:boolean;onPeel?:(id:string,method:'double_click'|'double_tap')=>void;onScalpelTap?:(t:ScalpelTap)=>void}
 /** How long a lost 3D session may take to come back once the tab is visible, before the page says the viewer stopped. */
 const RESTORE_WAIT=5000;
 /** The 3D session was lost in this tab before: sessionStorage, so it lasts through a reload but not into a new visit. */
@@ -45,7 +49,7 @@ const GPU_LOST='anatomygo.gpu.lost';
 const gpuLost=()=>{try{return Number(sessionStorage.getItem(GPU_LOST)??0);}catch{return 0;}};
 const markGpuLost=()=>{try{sessionStorage.setItem(GPU_LOST,String(gpuLost()+1));}catch{/* not kept */}};
 
-export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress,onError,onPerf,onMilestone,priority,onLoadingTap,pins,selectedPin,onPinSelect,placing=null,onPlace,startPose=null,poseRef,peeled=NONE,scalpel=false,onPeel,onScalpelTap}:Props){
+export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress,onError,onPerf,onMilestone,priority,onLoadingTap,pins,selectedPin,onPinSelect,placing=null,onPlace,startPose=null,poseRef,probeRef,peeled=NONE,scalpel=false,onPeel,onScalpelTap}:Props){
  const peelRef=useRef(peeled),scalpelRef=useRef(scalpel),peelCb=useRef(onPeel),scalpelTapCb=useRef(onScalpelTap);peelRef.current=peeled;scalpelRef.current=scalpel;peelCb.current=onPeel;scalpelTapCb.current=onScalpelTap;
  const placingRef=useRef(placing),placeCb=useRef(onPlace);placingRef.current=placing;placeCb.current=onPlace;
  const host=useRef<HTMLDivElement>(null),latest=useRef(state),select=useRef(onSelect),lamp=useRef(light),shade=useRef(dark);
@@ -55,7 +59,7 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
  // The body view a reload returns to (app/place.ts): read once, when the viewer starts.
  const pose0=useRef(startPose);
  useEffect(()=>{
-  const el=host.current!;let disposed=false,frame=0,dirty=true,ready=false,lastView='',lastReset=-1,lastIsolate='',layoutKey='',amount=0;
+  const el=host.current!;let disposed=false,frame=0,dirty=true,ready=false,lastView='',lastReset=-1,lastIsolate='',lastLook='',layoutKey='',amount=0;
   let lastState:SceneState|null=null;
   const abort=new AbortController();
   // A kept body view stands in for the framed one until the visitor moves the camera, changes the view or explodes.
@@ -102,6 +106,14 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
   const shot=():Shot=>({pos:camera.position.clone(),target:controls.target.clone(),off:[...off]});
   // The body view to keep for a reload: the camera as it stands, or in focus the body view Back returns to.
   if(poseRef)poseRef.current=()=>{const b=latest.current.isolate||fp>0?bodyShot:amount<.05?shot():null;return b?{pos:b.pos.toArray(),target:b.target.toArray()}:null;};
+  const lookKeyOf=(s:SceneState)=>s.look?.length?s.look.join(',')+':'+s.reset+':'+(s.frame??''):'';
+  // Framing for Ask's look: the parts' box, from the body view's direction (not wherever focus left the camera).
+  const lookShot=(ids:string[]):Shot|null=>{const box=new T.Box3();atlas.parts.forEach((p,i)=>{if(ids.includes(p.id))box.union(bounds[i]);});if(box.isEmpty())return null;
+   const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());const w=el.clientWidth,h=el.clientHeight,{left,right,top,bottom}=freeArea(el);
+   const aw=Math.max(150,right-left),ah=Math.max(40,bottom-top);
+   const distance=Math.max(.25,Math.max(size.y*h/ah,size.x*w/aw/camera.aspect,size.z)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))*1.9);
+   const from=bodyShot??shot(),dir=from.pos.clone().sub(from.target).normalize();dir.y=T.MathUtils.clamp(dir.y,-.3,.45);dir.normalize();
+   return {target:center,pos:center.clone().addScaledVector(dir,distance),off:[w/2-(left+right)/2,h/2-(top+bottom)/2]};};
   const flyTo=(to:Shot,dur:number)=>{stopFloat();if(dur<=0||reducedMotion()){fly=null;controls.target.copy(to.target);camera.position.copy(to.pos);setOffset(...to.off);controls.update();dirty=true;return;}fly={from:shot(),to,t:0,dur};dirty=true;};
   // A camera between two shots: the direction turns about the vertical (so front to back never rolls over the head),
   // the distance eases in log space, and the target and view offset move with it.
@@ -176,6 +188,11 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
    pickers.forEach((mesh,i)=>{if(!mesh||data[i*4+3]<.5||peelGoal[i]||(solid&&atlas.parts[i].system==='integumentary'))return;worldBox.copy(bounds[i]).translate(mesh.position);if(raycaster.ray.intersectBox(worldBox,hitPoint))near.push([hitPoint.distanceTo(raycaster.ray.origin),i]);});
    near.sort((a,b)=>a[0]-b[0]);let nearest=Infinity,found=-1;for(const [d,i] of near){if(d>nearest)break;const h=raycaster.intersectObject(pickers[i]!,false)[0];if(h&&h.distance<nearest){nearest=h.distance;found=i;}}
    castMs=castMs*.7+(performance.now()-t0)*.3;return found;};
+  if(probeRef)probeRef.current=(ids:string[])=>{const box=new T.Box3(),b=new T.Box3();atlas.parts.forEach((p,i)=>{const m=pickers[i];if(m&&ids.includes(p.id))box.union(b.copy(bounds[i]).translate(m.position));});
+   if(box.isEmpty())return [];const c=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3()),rect=renderer.domElement.getBoundingClientRect(),out:string[]=[];
+   for(const [dx,dy] of [[0,0],[-.2,0],[.2,0],[0,-.2],[0,.2]]){const q=c.clone().add(new T.Vector3(dx*size.x,dy*size.y,0)).project(camera);if(Math.abs(q.x)>1||Math.abs(q.y)>1)continue;
+    const i=castAt((q.x+1)/2*rect.width,(1-q.y)/2*rect.height);if(i>=0&&!out.includes(atlas.parts[i].id))out.push(atlas.parts[i].id);}
+   return out;};
   const stepScalpel=(now:number,dt:number)=>{
    const on=scalpelRef.current;
    if(on!==wasScalpel){wasScalpel=on;renderer.domElement.style.cursor=on?SCALPEL_CURSOR:'';if(!on){clearHover();lastScalpelTap=null;clearTimeout(singleTimer);}dirty=true;}
@@ -446,11 +463,19 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
       else if(!selectedPinRef.current)flyTo(isoShot,sameSelection?DURATION.reframe:DURATION.focus);
      }
     }else if(lastIsolate){
-     // Back: from wherever the camera is now (the visitor may have turned it), to the exact body view that was left.
-     if(fp>=.999||!isoShot)isoShot=shot();if(!bodyShot)bodyShot=fit(s.view,0,0,false);fly=null;startFocus(0);
+     // Back: from wherever the camera is now (the visitor may have turned it), to the exact body view that was left,
+     // or straight to Ask's look when one comes with it.
+     if(fp>=.999||!isoShot)isoShot=shot();if(!bodyShot)bodyShot=fit(s.view,0,0,false);
+     const ls=s.look?.length?lookShot(s.look):null;if(ls){bodyShot=ls;lastLook=lookKeyOf(s);}
+     fly=null;startFocus(0);
     }
     lastIsolate=isolateKey;
    }
+   // Ask's "show": close in on the parts without isolating them (about three times the focus distance, so what lies
+   // around them stays in view), from the body view's side. Leaving focus straight into a look is one move: the Back
+   // above flies to it. Ignored while isolated, so Back still returns to the body view it left.
+   if(!s.isolate&&fp<=.001){const lookKey=lookKeyOf(s);
+    if(lookKey!==lastLook){const ls=lookKey?lookShot(s.look!):null;if(ls){held=null;flyTo(ls,DURATION.focus);}lastLook=lookKey;}}
    controls.enableRotate=amount<.8;controls.mouseButtons.LEFT=amount<.8?T.MOUSE.ROTATE:T.MOUSE.PAN;controls.touches.ONE=amount<.8?T.TOUCH.ROTATE:T.TOUCH.PAN;const onStage=amount<.5&&fp<.999,floorOn=false,contactOn=onStage;// The platform rings stay hidden, so they are not part of this check: comparing them with onStage redrew the whole
    // body every frame while nothing moved, which made low-end laptops (school Chromebooks) slow to use.
    if(ground.visible!==floorOn||contact.visible!==contactOn)dirty=true;ground.visible=platform.visible=floorOn;ring.visible=innerRing.visible=false;contact.visible=contactOn;markers.visible=amount>.75;stepFly(dt);applyFloat();if(fpTween){fpTween.t=Math.min(1,fpTween.t+dt/fpTween.dur);fp=fpTween.from+(fpTween.to-fpTween.from)*ease.glide(fpTween.t);if(bodyShot&&isoShot)between(bodyShot,isoShot,fp);
@@ -474,7 +499,7 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
     focusFx.uTint.value=ease.out(rise)*fade*(1-sm(fp,0,.4));if(rise<1||(tintFadeAt&&now<tintFadeAt+400))dirty=true;}
    controls.autoRotate=s.rotate&&!s.isolate&&amount<.4;controls.autoRotateSpeed=.65;controls.update();if(controls.autoRotate)dirty=true;camera.updateMatrixWorld();
    if(lamp.current!==placedLight){placedLight=lamp.current;dirty=true;}
-   const pinHost=(s.isolate||fp>.01)&&s.selected.length===1?pickers[atlas.parts.findIndex(p=>p.id===s.selected[0])]:undefined;
+   const pinHost=(s.isolate||fp>.01)&&(s.selected.length===1||(!!s.pinMesh&&s.selected.includes(s.pinMesh)))?pickers[atlas.parts.findIndex(p=>p.id===(s.selected.length===1?s.selected[0]:s.pinMesh))]:undefined;
    if(lastPins!==published.current||lastPin!==selectedPinRef.current){
     const sel=selectedPinRef.current;
     if(published.current!==lastPins)publishedLayer.delay=fpTween?(1-fpTween.t)*fpTween.dur*.75:fly?(1-fly.t)*fly.dur*.75:0;
@@ -520,7 +545,7 @@ export default function AnatomyScene({atlas,state,light,dark,onSelect,onProgress
    track('webgl_context_restored',{seconds:Math.round((performance.now()-lostAt)/1000)});lostAt=0;layoutKey='';lastState=null;dirty=true;};
   renderer.domElement.addEventListener('webglcontextlost',contextLost);renderer.domElement.addEventListener('webglcontextrestored',contextRestored);
   document.addEventListener('visibilitychange',waitWhileVisible);
-  return()=>{disposed=true;clearTimeout(giveUp);document.removeEventListener('visibilitychange',waitWhileVisible);if(poseRef)poseRef.current=null;abort.abort();cancelAnimationFrame(frame);observer.disconnect();publishedLayer.group.removeFromParent();publishedLayer.dispose();draftLayer.dispose();follower.remove();renderer.domElement.removeEventListener('pointerleave',leave);controls.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});env.dispose();shadowTexture.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();peekTag.remove();scalpelTag.remove();clearTimeout(singleTimer);labels.dispose();focusBlur.dispose();for(const type of ['pointerdown','keydown','wheel'])removeEventListener(type,stopFloat,{capture:true});renderer.dispose();renderer.domElement.remove();};
+  return()=>{disposed=true;clearTimeout(giveUp);document.removeEventListener('visibilitychange',waitWhileVisible);if(poseRef)poseRef.current=null;if(probeRef)probeRef.current=null;abort.abort();cancelAnimationFrame(frame);observer.disconnect();publishedLayer.group.removeFromParent();publishedLayer.dispose();draftLayer.dispose();follower.remove();renderer.domElement.removeEventListener('pointerleave',leave);controls.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});env.dispose();shadowTexture.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();peekTag.remove();scalpelTag.remove();clearTimeout(singleTimer);labels.dispose();focusBlur.dispose();for(const type of ['pointerdown','keydown','wheel'])removeEventListener(type,stopFloat,{capture:true});renderer.dispose();renderer.domElement.remove();};
  },[atlas]);
  return <div className="scene" ref={host}/>;
 }
