@@ -17,8 +17,8 @@ select check_name, case when passed then 'ok' else 'CHECK' end as result, detail
   and has_function_privilege('service_role','public.ask_log(jsonb)','execute'), 'ask_config, ask_gate, ask_log, ask_cache_get, ask_cache_put, ask_events, ask_feedback_save'
  union all select 'site flag for the Ask UI exists (off until you switch it on)',
   exists(select 1 from public.site_flags where name='ask'), (select 'ask = '||enabled::text from public.site_flags where name='ask')
- union all select 'daily limits: 3 signed out, 15 signed in',
-  (select anon_per_day=3 and signed_per_day=15 from ask_private.config where id=1), (select 'anon '||anon_per_day||', signed '||signed_per_day from ask_private.config where id=1)
+ union all select 'daily limits: 10 signed out, 30 signed in',
+  (select anon_per_day=10 and signed_per_day=30 from ask_private.config where id=1), (select 'anon '||anon_per_day||', signed '||signed_per_day from ask_private.config where id=1)
  union all select 'purge job scheduled (90-day retention)',
   exists(select 1 from pg_extension where extname='pg_cron') and exists(select 1 from pg_class where relname='job' and relnamespace=(select oid from pg_namespace where nspname='cron')),
   'needs pg_cron, then: select cron.schedule(''ask-purge'',''17 3 * * *'',''select ask_private.purge()'')'

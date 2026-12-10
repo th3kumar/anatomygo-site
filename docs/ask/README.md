@@ -166,7 +166,7 @@ an AI section before go-live.
 | D3 | Model output format | Line protocol; switch to strict JSON if format errors pass 2% in the bake-off | pending |
 | D4 | Frontend stream | Own 7 SSE events (Android reads the same), shaped like AI SDK parts | pending |
 | D5 | Store question text | **Decided 10 Dec: first phase logs everything** — turns in full (question, category, answer, actions, chips, links, timings, cost), panel usage events (open/close with duration, chips, links, pins, quiz, failed actions, sign-in prompts), feedback (vote + note per answer, 1–5 + words at the daily limit). Scrubbed of contact details; device/IP as daily hashes, a signed-in person as a stable hash of the account id; turns and events 90 days, feedback a year. Privacy page must say so before launch | decided |
-| D6 | Quotas and caps | **Decided 10 Dec: 3 a day signed out, then "Sign in to keep asking" (no number shown); 15 a day signed in, then the limit card with a feedback form.** 300 per IP (a school shares one), $2/day spend cap. No paid tier for now | decided |
+| D6 | Quotas and caps | **Decided 10 Dec, raised 11 Dec for launch: 10 a day signed out, then "Sign in to keep asking" (no number shown); 30 a day signed in, then the limit card with a feedback form.** 300 per IP (a school shares one), $2/day spend cap. No paid tier for now | decided |
 | D7 | Entry point | Chat button beside search, and search misses hand over to the tutor | pending |
 
 ## Build order

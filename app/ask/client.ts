@@ -33,7 +33,7 @@ const headers = (json: boolean, token?: string | null): Record<string, string> =
   return {
     ...(json ? {'content-type': 'application/json'} : {}),
     ...(KEY ? {apikey: KEY} : {}),
-    // A signed-in person's own access token: the function checks it with Supabase Auth (3 a day signed out, 15 in).
+    // A signed-in person's own access token: the function checks it with Supabase Auth (10 a day signed out, 30 in).
     ...(t ? {authorization: `Bearer ${t}`} : {}),
     ...(FAIL_PREVIEW ? {'x-ask-fail': FAIL_PREVIEW} : {}),
   };

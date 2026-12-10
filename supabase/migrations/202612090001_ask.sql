@@ -27,10 +27,10 @@ create table ask_private.config(
  fallbacks text[] not null default '{}' check(cardinality(fallbacks)<=3),
  prompt_version text not null default 'v4' check(prompt_version ~ '^v[0-9]{1,4}$'),
  max_out integer not null default 350 check(max_out between 50 and 2000),
- -- Questions a day: 3 without signing in, then "sign in to keep asking"; 15 signed in. An IP may be a whole school.
- anon_per_day integer not null default 3 check(anon_per_day between 0 and 1000),
- signed_per_day integer not null default 15 check(signed_per_day between 0 and 5000),
- ip_per_day integer not null default 300 check(ip_per_day between 0 and 10000),
+ -- Questions a day: 10 without signing in, then "sign in to keep asking"; 30 signed in (decided 11 Dec for launch). An IP may be a whole school.
+ anon_per_day integer not null default 10 check(anon_per_day between 0 and 1000),
+ signed_per_day integer not null default 30 check(signed_per_day between 0 and 5000),
+ ip_per_day integer not null default 600 check(ip_per_day between 0 and 10000),
  daily_usd_cap numeric(8,2) not null default 2 check(daily_usd_cap between 0 and 1000),
  -- Set by the function when it switched Ask off by itself (e.g. 'credits': OpenRouter refused for billing). Switch it
  -- back on with: update ask_private.config set enabled=true, paused_reason=null where id=1;

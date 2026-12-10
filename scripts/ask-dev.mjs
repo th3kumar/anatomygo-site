@@ -3,8 +3,8 @@
 //
 //   npm run ask:dev                          real answers (OPENROUTER_API_KEY, or ~/.config/anatomygo/openrouter-key)
 //   npm run ask:dev -- --fake                no key, no cost: a scripted answer built from the evidence
-//   options: --port 8788 · --pack /tmp/ask-pack.json (default dist/ask-pack.json) · --limit 3 (a day signed out)
-//            --signed 15 (a day signed in; add ?ask_user=1 to the page to be "signed in" here, no Google needed)
+//   options: --port 8788 · --pack /tmp/ask-pack.json (default dist/ask-pack.json) · --limit 10 (a day signed out)
+//            --signed 30 (a day signed in; add ?ask_user=1 to the page to be "signed in" here, no Google needed)
 //            --model anthropic/claude-haiku-5.5
 // Then: VITE_ASK_URL=/ask-dev/ask npm run dev (the dev server proxies /ask-dev here), and open http://127.0.0.1:3016/?ask=1
 //
@@ -23,7 +23,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const args=process.argv.slice(2);
 const opt=(name,fallback)=>{const i=args.indexOf(name);return i<0?fallback:args[i+1];};
-const port=Number(opt('--port','8788')),packFile=opt('--pack',`${root}dist/ask-pack.json`),limit=Number(opt('--limit','3')),signedLimit=Number(opt('--signed','15')),model=opt('--model','anthropic/claude-haiku-5.5');
+const port=Number(opt('--port','8788')),packFile=opt('--pack',`${root}dist/ask-pack.json`),limit=Number(opt('--limit','10')),signedLimit=Number(opt('--signed','30')),model=opt('--model','anthropic/claude-haiku-5.5');
 const fake=args.includes('--fake');
 // Every turn in full (question, scene, evidence, actions, answer, flags), one JSON line each, for reviewing real tries.
 const dataDir=`${process.env.HOME}/anatomygo-research/ask-tutor-2026-12-06/data`;

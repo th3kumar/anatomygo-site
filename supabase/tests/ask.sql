@@ -33,7 +33,7 @@ reset role;
 set local role service_role;
 select pg_temp.assert_true((public.ask_config()->>'enabled')::boolean=false,'tutor starts switched off');
 select pg_temp.assert_true(public.ask_config()->>'prompt_version'='v4','default prompt version');
-select pg_temp.assert_true((public.ask_config()->>'anon_per_day')::int=3 and (public.ask_config()->>'signed_per_day')::int=15,'3 a day signed out, 15 signed in');
+select pg_temp.assert_true((public.ask_config()->>'anon_per_day')::int=10 and (public.ask_config()->>'signed_per_day')::int=30,'10 a day signed out, 15 signed in');
 select public.ask_log(jsonb_build_object('id','00000000-0000-0000-0000-0000000000a1','device',repeat('a',32),'ip',repeat('b',32),'route','llm',
  'question','What does the deltoid do?','structures',jsonb_build_array('FJ1001'),'actions',jsonb_build_array(jsonb_build_object('type','show')),
  'flags',jsonb_build_array('uncited'),'usd',0.0003,'total_ms',2400,'client','web/test'));
