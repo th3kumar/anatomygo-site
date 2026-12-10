@@ -25,7 +25,28 @@ const ALIASES:Record<string,string[]>={kneecap:['patella'],collarbone:['clavicle
  traps:['trapezius'],glute:['gluteus'],glutes:['gluteus'],bicep:['biceps'],tricep:['triceps'],calf:['gastrocnemius','soleus'],calves:['gastrocnemius','soleus'],
  quad:['rectus femoris','vastus'],quads:['rectus femoris','vastus'],hamstring:['biceps femoris','semitendinosus','semimembranosus'],
  hamstrings:['biceps femoris','semitendinosus','semimembranosus'],'adams apple':['thyroid cartilage'],'adam s apple':['thyroid cartilage'],achilles:['calcaneal tendon'],
- backbone:['vertebral column'],spine:['vertebral column'],skull:['cranium'],armpit:['axilla'],voicebox:['larynx']};
+ backbone:['vertebral column'],spine:['vertebral column'],skull:['cranium'],armpit:['axilla'],voicebox:['larynx'],
+ // Latin and textbook names searched in Nov 2026 that found nothing (search_no_result), for parts the atlas has.
+ // Keys are the words after "muscle"/"bone"/"musculus"/"m." are dropped (search/text.ts FILLER).
+ 'os coxae':['hip bone'],'os coxa':['hip bone'],coxae:['hip bone'],coxa:['hip bone'],coxal:['hip bone'],innominate:['hip bone'],
+ ilium:['hip bone'],illium:['hip bone'],ischium:['hip bone'],pubis:['hip bone'],'os palatinum':['palatine bone'],
+ iliopsoas:['iliacus','psoas major'],'ilio psoas':['iliacus','psoas major'],ilioposas:['iliacus','psoas major'],illopsoas:['iliacus','psoas major'],
+ deltoideus:['deltoid'],rhomboideus:['rhomboid major','rhomboid minor'],rhomboidei:['rhomboid major','rhomboid minor'],rhomboids:['rhomboid major','rhomboid minor'],
+ 'rhomboideus major':['rhomboid major'],'rhomboidei major':['rhomboid major'],'rhomboideus minor':['rhomboid minor'],'rhomboidei minor':['rhomboid minor'],
+ 'erector spinae':['iliocostalis','longissimus','spinalis'],erector:['iliocostalis','longissimus','spinalis'],erectors:['iliocostalis','longissimus','spinalis'],
+ 'spinal erectors':['iliocostalis','longissimus','spinalis'],'rotator cuff':['supraspinatus','infraspinatus','teres minor','subscapularis'],
+ 'rotator cuffs':['supraspinatus','infraspinatus','teres minor','subscapularis'],cuff:['supraspinatus','infraspinatus','teres minor','subscapularis'],
+ peroneus:['fibularis longus','fibularis brevis','fibularis tertius'],peroneals:['fibularis longus','fibularis brevis','fibularis tertius'],
+ 'peroneus longus':['fibularis longus'],'peroneus brevis':['fibularis brevis'],'peroneus tertius':['fibularis tertius'],
+ 'peroneous longus':['fibularis longus'],'peroneous brevis':['fibularis brevis'],
+ 'obliquus externus':['external oblique'],'obliquus externus abdominis':['external oblique'],'external abdominal oblique':['external oblique'],
+ 'spinal column':['vertebral column'],'thoracic cage':['rib cage'],ribcage:['rib cage'],
+ 'lower trap':['ascending part of trapezius'],'lower traps':['ascending part of trapezius'],'lower trapezius':['ascending part of trapezius'],
+ 'upper trap':['descending part of trapezius'],'upper traps':['descending part of trapezius'],'upper trapezius':['descending part of trapezius'],
+ 'middle trap':['transverse part of trapezius'],'middle traps':['transverse part of trapezius'],'middle trapezius':['transverse part of trapezius'],
+ 'triceps surae':['gastrocnemius','soleus'],quadriceps:['rectus femoris','vastus'],quadricep:['rectus femoris','vastus'],
+ 'quadriceps femoris':['rectus femoris','vastus'],vasti:['vastus'],scm:['sternocleidomastoid'],'sternocleidomastoid scm':['sternocleidomastoid'],
+ isquiotibiales:['biceps femoris','semitendinosus','semimembranosus']};
 /** What an everyday query means in atlas names, or nothing. "Adam's apple" and "Shin-bone" match too. */
 export function aliasesFor(query:string){return ALIASES[words(query).join(' ')]??[];}
 

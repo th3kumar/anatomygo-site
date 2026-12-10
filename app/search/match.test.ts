@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import type {Atlas} from '../anatomy';
 import {searchIndex,conceptFor} from './atlas-index';
-import {match} from './match';
+import {featureVariants,match} from './match';
 import {clean,readQuery,remapLayout,distance} from './text';
 
 const atlas=JSON.parse(readFileSync(process.env.ATLAS??'models/atlas.json','utf8')) as Atlas;
@@ -129,6 +129,47 @@ test('regions read like the boards',()=>{
  assert.equal(index.byKey.get('heart')?.region,'Chest');
  assert.equal(index.byKey.get('brain')?.region,'Head');
  assert.equal(index.byKey.get('deltoid')?.region,'Shoulder');
+});
+
+test('Nov 2026 misses: textbook and Latin names find the part',()=>{
+ const first=(q:string)=>match(index,q).hits[0]?.entry.name;
+ assert.equal(first('os coxae'),'hip bone');
+ assert.deepEqual(names('os coxae'),['hip bone'],'not every name starting with "hip"');
+ assert.equal(first('ilium'),'hip bone','ilium is part of the hip bone, not the ileum');
+ assert.deepEqual(names('iliopsoas').slice(0,2).sort(),['iliacus','psoas major']);
+ for(const n of ['supraspinatus','infraspinatus','teres minor','subscapularis'])assert.ok(names('rotator cuff').includes(n),n);
+ assert.deepEqual(names('erector spinae').slice(0,3).sort(),['iliocostalis','longissimus','spinalis']);
+ assert.equal(first('peroneus longus'),'fibularis longus');
+ assert.equal(first('lower trap'),'ascending part of trapezius');
+ assert.equal(first('thoracic cage'),'rib cage');
+ assert.equal(first('spinal column'),'vertebral column');
+ assert.equal(first('musculus deltoideus'),'deltoid');
+ assert.equal(first('m brachioradialis'),'brachioradialis');
+ assert.deepEqual(names('mm rhomboidei').slice(0,2).sort(),['rhomboid major','rhomboid minor']);
+ assert.equal(first('os palatinum'),'palatine bone');
+});
+
+test('the first letters of "muscle" never empty the list',()=>{
+ assert.equal(match(index,'trapezius mu').hits[0]?.entry.name,'trapezius');
+ assert.equal(match(index,'deltoid m').hits[0]?.entry.name,'deltoid');
+ assert.equal(match(index,'biceps b').hits[0]?.entry.name,'biceps brachii','"b" still reads as brachii first');
+});
+
+test('typos: clear winners only',()=>{
+ const fix=(q:string)=>{const r=match(index,q).rescue;return r?.kind==='typo'?r.shown:null;};
+ assert.equal(fix('clavical'),'clavicle','longer shared start beats cervical');
+ assert.equal(fix('fermu'),'femur','same letters, another order');
+ assert.equal(fix('cervicle'),'cervical','far more common than cervicis');
+ assert.equal(fix('thiro'),null,'third or thyroid: left alone');
+ assert.equal(fix('cortid'),null,'carotid or cortex: left alone');
+});
+
+test('landmark wordings for the pins call',()=>{
+ assert.ok(featureVariants('acromion process').includes('acromion'));
+ assert.ok(featureVariants('fibular head').includes('head fibula'));
+ assert.ok(featureVariants('left mandibular ramus').includes('ramus mandible'));
+ assert.ok(featureVariants('Angle of Louis').includes('sternal angle'));
+ assert.deepEqual(featureVariants('greater trochanter'),[]);
 });
 
 test('fast enough for every keystroke',()=>{

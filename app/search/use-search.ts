@@ -6,7 +6,7 @@ import {searchTerms,searchText} from '../search-terms';
 import {searchIndex,type SearchIndex} from './atlas-index';
 import {assemble,type Panel} from './assemble';
 import {useFeatures} from './features';
-import {match} from './match';
+import {featureVariants,match} from './match';
 import {recentKeys,starters} from './memory';
 import {clean} from './text';
 
@@ -31,7 +31,8 @@ export function useSearch(atlas:Atlas|null,query:string,open:boolean,platform:Pl
  const text=clean(query);
  const matched=useMemo(()=>index&&text?match(index,text,{literal:literal===text}):null,[index,text,literal]);
  const fixed=matched?.rescue?.kind==='typo'?matched.rescue.shown:null;
- const typedTexts=matched&&!matched.short?[...new Set([matched.query.raw.join(' '),matched.query.match.join(' ')])]:[];
+ // The pins call also gets other wordings of a landmark ("acromion process" → "acromion"; see featureVariants).
+ const typedTexts=matched&&!matched.short?[...new Set([matched.query.raw.join(' '),matched.query.match.join(' '),...featureVariants(text)])]:[];
  const features=useFeatures(open?typedTexts:[],open?fixed:null);
  // Placeholder rows only when the features call is slow; a quick answer just appears.
  const [slow,setSlow]=useState(false);
