@@ -249,3 +249,51 @@ export function inOrder(providers: {name: string; stream: ModelStream}[]): Model
     throw outage ?? new ModelError(failed[0].status, failed.map((f) => f.message).join(' · '));
   };
 }
+
+// ── TeamoRouter (added 12 Dec 2026, a stopgap while OpenRouter and Bedrock wait on payment) ────────────────────────
+// An OpenAI-style gateway (api.teamorouter.com/v1) with the same Claude model under its bare ID (claude-haiku-5-5).
+// Its stream has OpenRouter's chunk shape, so readOpenRouter reads it. Differences, checked by hand on 12 Dec:
+//  - it rejects `reasoning.effort: 'none'`; `thinking: {type: 'disabled'}` passes through (first word ~2.0 s vs 2.8 s);
+//  - no cost in the usage: priced from tokens like Bedrock (its own price may be higher: check the wallet);
+//  - an empty wallet is an HTTP 400 `insufficient_balance`, read here as 402 so the pause rule treats it as no credit.
+export function teamoModelId(model: string): string {
+  return model.startsWith('anthropic/') ? model.slice('anthropic/'.length).replace(/\./g, '-') : model;
+}
+
+export function teamoRouter(opts: {apiKey: string; url?: string; fetch?: typeof fetch}): ModelStream {
+  const url = opts.url ?? 'https://api.teamorouter.com/v1/chat/completions';
+  const doFetch = opts.fetch ?? fetch;
+  return async function* (req, signal) {
+    const model = teamoModelId(req.model);
+    const res = await doFetch(url, {
+      method: 'POST',
+      signal,
+      headers: {'content-type': 'application/json', authorization: `Bearer ${opts.apiKey}`},
+      body: JSON.stringify({
+        model,
+        messages: req.messages.map((m) => (m.role === 'system' ? {role: 'system', content: [{type: 'text', text: m.content, cache_control: {type: 'ephemeral'}}]} : m)),
+        max_tokens: req.maxTokens,
+        stream: true,
+        thinking: {type: 'disabled'},
+        stream_options: {include_usage: true},
+      }),
+    });
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => '');
+      const status = /insufficient_balance|insufficient_funds/.test(text) ? 402 : res.status;
+      throw new ModelError(status, `TeamoRouter HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+    let named = false;
+    for await (const c of readOpenRouter(res.body)) {
+      if (c.usage) {
+        const cached = c.usage.cached ?? 0, fresh = Math.max(0, (c.usage.in ?? 0) - cached);
+        c.usage = {...c.usage, usd: bedrockCost(`anthropic.${model}`, {in: fresh, cacheRead: cached, cacheWrite: 0, out: c.usage.out ?? 0})};
+      }
+      if (c.text && !named) {
+        named = true;
+        c.model = `teamo/${model}`;
+      } else delete c.model;
+      yield c;
+    }
+  };
+}

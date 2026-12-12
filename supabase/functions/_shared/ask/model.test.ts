@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import Anthropic from '@anthropic-ai/sdk';
-import {bedrock, bedrockCost, bedrockModelId, inOrder, ModelError, openRouter, readOpenRouter, type ModelChunk, type ModelStream} from './model.ts';
+import {bedrock, bedrockCost, bedrockModelId, inOrder, teamoModelId, teamoRouter, ModelError, openRouter, readOpenRouter, type ModelChunk, type ModelStream} from './model.ts';
 import {buildMessages, describeScene, evidenceBlock, PROMPT_VERSION, SYSTEM} from './prompt.ts';
 import {retrieve} from './retrieve.ts';
 import {pack} from './test-fixtures.ts';
@@ -207,4 +207,22 @@ test('providers: Ask pauses (account error) only when every provider refuses the
 
 test('providers: a failure after words have been sent is not retried elsewhere', async () => {
   await assert.rejects(run([{name: 'bedrock', stream: scripted({text: 'B', fail: 502, failAfterFirst: true})}, {name: 'openrouter', stream: scripted({text: 'O'})}]), /mid-stream/);
+});
+
+test('teamorouter: bare model ID, thinking off, usage priced, an empty wallet reads as no credit (402)', async () => {
+  assert.equal(teamoModelId('anthropic/claude-haiku-5.5'), 'claude-haiku-5-5');
+  let body: any;
+  const ok = (async (_u: unknown, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body));
+    return new Response(bytes(chunk({model: 'claude-haiku-5-5', choices: [{delta: {content: 'Lifts '}}]}) + chunk({choices: [{delta: {content: 'the arm.'}}]}) + chunk({choices: [{delta: {}}], usage: {prompt_tokens: 3400, completion_tokens: 100, prompt_tokens_details: {cached_tokens: 3000}}}) + 'data: [DONE]\n\n'), {status: 200});
+  }) as typeof fetch;
+  const out = await collect(teamoRouter({apiKey: 'k', fetch: ok})(REQ, new AbortController().signal));
+  assert.equal(out.map((c) => c.text ?? '').join(''), 'Lifts the arm.');
+  assert.deepEqual(out.filter((c) => c.model).map((c) => c.model), ['teamo/claude-haiku-5-5']);
+  assert.equal(body.model, 'claude-haiku-5-5');
+  assert.deepEqual(body.thinking, {type: 'disabled'});
+  assert.equal(body.reasoning, undefined);
+  assert.equal(out.at(-1)!.usage!.usd, bedrockCost('anthropic.claude-haiku-5-5', {in: 400, cacheRead: 3000, cacheWrite: 0, out: 100}));
+  const empty = (async () => new Response(JSON.stringify({error: {type: 'insufficient_balance', message: 'Recharge'}}), {status: 400})) as typeof fetch;
+  await assert.rejects(collect(teamoRouter({apiKey: 'k', fetch: empty})(REQ, new AbortController().signal)), (e: unknown) => e instanceof ModelError && e.status === 402);
 });

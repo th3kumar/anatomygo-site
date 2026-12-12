@@ -122,3 +122,5 @@ The same model (Claude Haiku 5.5) through two providers, tried in order. If one 
 Switch order without a deploy: `supabase secrets set ASK_PROVIDERS=openrouter,bedrock`. Turn logs show which one answered (`model` = `bedrock/anthropic.claude-haiku-5-5`, or OpenRouter's name). Bedrock returns no cost, so `usd` is worked out from tokens at $0.10/$0.50 per million (model.ts › PRICE): check it against the AWS bill.
 
 AWS setup: Bedrock console (Mumbai) › model access for Claude Haiku 5.5 › API keys › long-term key. The key's IAM user needs `bedrock-mantle:CreateInference` and `bedrock-mantle:CallWithBearerToken`. Set an AWS Budgets alert ($10/month).
+
+**TeamoRouter (stopgap, 12 Dec 2026):** `TEAMOROUTER_API_KEY` + `ASK_PROVIDERS=teamorouter,openrouter,bedrock` (set in production). Same model under its bare ID (`claude-haiku-5-5`); first word ~3–4 s in production vs ~1.5–2.5 s on OpenRouter. No zero-retention setting there, so move back to OpenRouter or Bedrock once either is paid: `supabase secrets set ASK_PROVIDERS=openrouter,bedrock,teamorouter`.

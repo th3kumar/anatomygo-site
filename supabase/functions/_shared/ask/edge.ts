@@ -13,7 +13,7 @@
 // Call it pinned next to the database: /functions/v1/ask?forceFunctionRegion=<database region>.
 import {handle, type AskConfig, type Gate, type TurnLog} from './handler.ts';
 import type {AskEvent} from './contract.ts';
-import {bedrock, inOrder, openRouter, type ModelStream} from './model.ts';
+import {bedrock, inOrder, openRouter, teamoRouter, type ModelStream} from './model.ts';
 import {loadPack, type Pack, type PackFile} from './pack.ts';
 
 // The two runtime globals we use, declared here so this file type-checks without Deno's type package.
@@ -98,13 +98,18 @@ async function userOf(token: string): Promise<string | null> {
   return id;
 }
 
-// Model providers, in the order of ASK_PROVIDERS (default "bedrock,openrouter"); one without its secret is skipped.
+// Model providers, in the order of ASK_PROVIDERS (default "bedrock,openrouter"; also "teamorouter"); one without its
+// secret is skipped.
 // A provider that fails before answering hands the question to the next (model.ts › inOrder). To switch the order:
 //   supabase secrets set ASK_PROVIDERS=openrouter,bedrock
 const available: Record<string, () => ModelStream | null> = {
   bedrock: () => {
     const key = Deno.env.get('AWS_BEARER_TOKEN_BEDROCK');
     return key ? bedrock({apiKey: key, region: env('BEDROCK_REGION', 'ap-south-1'), model: Deno.env.get('BEDROCK_MODEL') || undefined}) : null;
+  },
+  teamorouter: () => {
+    const key = Deno.env.get('TEAMOROUTER_API_KEY');
+    return key ? teamoRouter({apiKey: key}) : null;
   },
   openrouter: () => {
     const key = Deno.env.get('OPENROUTER_API_KEY');
