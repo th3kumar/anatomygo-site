@@ -45,7 +45,7 @@ export interface AskTurn {
   a: string;
 }
 /** Where a question came from in the panel, for the log. */
-export const SOURCES = ['search', 'card', 'card_chip', 'composer', 'chip', 'starter', 'choose', 'retry', 'reconnect', 'early', 'term', 'cli', 'other'] as const;
+export const SOURCES = ['search', 'card', 'card_chip', 'composer', 'chip', 'starter', 'choose', 'retry', 'reconnect', 'early', 'term', 'intro', 'intro_chip', 'cli', 'other'] as const;
 export type AskSource = (typeof SOURCES)[number];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
