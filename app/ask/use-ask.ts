@@ -286,7 +286,7 @@ export function useAsk(viewer: Viewer, enabled: boolean, token: () => string | n
             break;
         }
       };
-      const known = (['search', 'card', 'card_chip', 'composer', 'chip', 'starter', 'choose', 'retry', 'reconnect', 'early', 'term'] as const).find((x) => x === source);
+      const known = (['search', 'card', 'card_chip', 'composer', 'chip', 'starter', 'choose', 'retry', 'reconnect', 'early', 'term', 'intro', 'intro_chip'] as const).find((x) => x === source);
       const failure = await askStream(
         {q, scene: viewerRef.current.scene(), history, device: deviceId(), client: CLIENT, session: session.current, source: (known ?? 'other') as AskSource},
         onEvent,

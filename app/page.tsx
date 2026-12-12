@@ -52,6 +52,8 @@ import {loadNewVersion,useNewVersion} from './update';
 import {introDue,markIntro,markUsed,peelMemory,visitorKind} from './peel';
 import {PeelIntro,PeelList,PeelSheet,PhoneScalpelRow,ScalpelTools} from './peel-ui';
 import {AskBox,AskPanel} from './ask/panel';
+import {AskIntro,AskPill,AskTool} from './ask/entry-ui';
+import {askEntryMemory,askIntroDue,askMet,markAskIntro,markAskOpened} from './ask/entry';
 import {useAsk} from './ask/use-ask';
 import {displayName,type Viewer} from './ask/bridge';
 // Touch screens pinch and tap; mice scroll and click.
@@ -400,7 +402,10 @@ export default function Home(){
  // Signed in: 15 questions a day instead of 3. The function checks this token with Supabase Auth itself.
  const askToken=useRef<string|null>(null);askToken.current=session?.access_token??null;
  const askChat=useAsk(viewer,askOn,()=>askToken.current,session?.access_token??null);
- const openAsk=(q:string|null,source:string)=>{setPanel(null);if(!askOpen){askChat.opened(source);askChat.refresh();}setAskOpen(true);track('ask_opened',{source});if(q)void askChat.send(q,source);};
+ // Entry points (app/ask/entry.ts): the toolbar button's New dot until Ask is first opened, and the phone pill once
+ // this device has met Ask (the launch card seen, or the panel opened).
+ const [askEntry,setAskEntry]=useState(()=>askEntryMemory()),askLive=askOn&&askChat.status==='on';
+ const openAsk=(q:string|null,source:string)=>{setPanel(null);if(!askEntry.opened){markAskOpened();setAskEntry(askEntryMemory());}if(!askOpen){askChat.opened(source);askChat.refresh();}setAskOpen(true);track('ask_opened',{source});if(q)void askChat.send(q,source);};
  const closeAsk=()=>{askChat.closed();setAskOpen(false);track('ask_closed',{turns:bucket(askChat.turns.length)});};
  // "Quiz me": the next tap on the model is the answer, while the panel is open.
  useEffect(()=>{const t=askChat.turns.at(-1);askQuiz.current=askOpen&&t?.quiz?.result==='waiting'?{ids:t.quiz.ids,turn:t.id}:null;},[askChat.turns,askOpen]);
@@ -490,15 +495,33 @@ export default function Home(){
  useEffect(()=>{if(!atlas)return;
   if(import.meta.env.DEV&&new URLSearchParams(location.search).has('peel_intro')){const t=setInterval(()=>{if(introReady.current){clearInterval(t);setIntro(true);}},500);return()=>clearInterval(t);}
   if(!introDue(peelMem))return;
-  const t=setInterval(()=>{if(!introReady.current||!usable.current||visibleMs()<8000||performance.now()-lastInput.current<3000)return;clearInterval(t);
+  const t=setInterval(()=>{if(launchCard.current||askIntroWanted.current)return;if(!introReady.current||!usable.current||visibleMs()<8000||performance.now()-lastInput.current<3000)return;clearInterval(t);
    // Read again now: another tab may have shown it (or the scalpel been used) since this page loaded.
-   if(!introDue(peelMemory())||!markIntro('shown'))return;introAt.current=performance.now();setIntro(true);
+   if(!introDue(peelMemory())||!markIntro('shown'))return;launchCard.current=true;introAt.current=performance.now();setIntro(true);
    track('peel_intro_shown',{visitor:visitorKind(peelMem),seconds:secondsBucket(visibleMs()/1000)});},2000);
   return()=>clearInterval(t);},[atlas]);
  // `visitor`: first or returning; `seconds`: on shown, the visible time before it came; on a choice, how long it was read.
  const introAt=useRef(0),introSeconds=()=>secondsBucket((performance.now()-introAt.current)/1000);
  const tryIntro=()=>{markIntro('tried');track('peel_intro_accepted',{visitor:visitorKind(peelMem),seconds:introSeconds()});openScalpel('intro');};
  const laterIntro=(method:string)=>{setIntro(false);markIntro('later');track('peel_intro_dismissed',{method,visitor:visitorKind(peelMem),seconds:introSeconds()});};
+ // Ask's launch card (app/ask/entry.ts): once per device, under the same quiet conditions as the scalpel's, with nothing
+ // else open and questions left. It goes first: the scalpel's card waits for a later visit. Local dev: ?ask_intro.
+ const [askIntro,setAskIntro]=useState(false),launchCard=useRef(false),askIntroAt=useRef(0);
+ const askIntroWanted=useRef(false);askIntroWanted.current=askLive&&!askChat.needsSignIn&&askIntroDue(askEntry);
+ const askIntroReady=useRef(false);askIntroReady.current=introReady.current&&askLive&&!askChat.needsSignIn&&!askOpen&&!panel&&!intro&&!mode;
+ useEffect(()=>{if(!atlas||!askLive)return;
+  const dev=import.meta.env.DEV&&new URLSearchParams(location.search).has('ask_intro');
+  if(!dev&&!askIntroDue(askEntryMemory()))return;
+  const t=setInterval(()=>{if(launchCard.current&&!dev)return clearInterval(t);if(!askIntroReady.current)return;
+   if(!dev&&(!usable.current||visibleMs()<8000||performance.now()-lastInput.current<3000))return;clearInterval(t);
+   if(!dev&&(!askIntroDue(askEntryMemory())||!markAskIntro('shown')))return;launchCard.current=true;askIntroAt.current=performance.now();setAskIntro(true);setAskEntry(askEntryMemory());
+   track('ask_intro_shown',{visitor:visitorKind(peelMem),seconds:secondsBucket(visibleMs()/1000)});},dev?500:2000);
+  return()=>clearInterval(t);},[atlas,askLive]);
+ const askIntroSeconds=()=>secondsBucket((performance.now()-askIntroAt.current)/1000);
+ const askFromIntro=(q:string,source:'intro'|'intro_chip')=>{setAskIntro(false);markAskIntro('asked');setAskEntry(askEntryMemory());track('ask_intro_accepted',{ui_source:source,seconds:askIntroSeconds()});openAsk(q,source);};
+ const laterAskIntro=(method:string)=>{setAskIntro(false);markAskIntro('later');setAskEntry(askEntryMemory());track('ask_intro_dismissed',{method,seconds:askIntroSeconds()});};
+ const askTool=askLive?<AskTool open={askOpen} fresh={!askEntry.opened} onToggle={()=>askOpen?closeAsk():openAsk(null,'toolbar')}/>:null;
+ const askPill=phone&&askLive&&askMet(askEntry)&&!askChat.needsSignIn&&!scalpel&&!lighting&&!askOpen&&state.explode<=.8;
  const scalpelTools=<ScalpelTools on={scalpel} count={peeled.length} fresh={scalpelFresh} listOpen={peelList} onToggle={()=>scalpel?closeScalpel('button'):openScalpel('button')} onCount={()=>togglePeelList('dock')} onUndo={()=>undoPeel('undo')}/>;
  return <LazyMotion features={domMax} strict><MotionConfig reducedMotion="user"><main className={`studio ${phone?'is-phone':'is-desk'} ${scalpel?'is-scalpel':''} ${peeled.length&&!focused?'has-peels':''}`}>
   {atlas&&<AnatomyScene startPose={place?.pose} poseRef={poseRef} probeRef={askProbe} peeled={peeled} scalpel={scalpel} onPeel={peelPart} onScalpelTap={t=>{if(t.kind==='single')scalpelRun.current.singles++;}} pins={scenePins} selectedPin={mode==='place'?null:selectedPin} onPinSelect={id=>{if(draft)return;if(id.startsWith('draft:')){const k=keptHere.find(x=>`draft:${x.request}`===id);if(k)resume(k);return;}selectPin(id,'model');setDetails(true);}}
@@ -527,21 +550,23 @@ export default function Home(){
    </m.section>
   </>}</AnimatePresence>
   <AnimatePresence>{phone&&peelList&&<PeelSheet key="peel-sheet" items={peeledItems} onRestore={id=>restorePart(id,'list')} onAll={()=>restoreAll('list')} onClose={()=>setPeelList(false)}/>}</AnimatePresence>
+  <AnimatePresence>{askIntro&&askLive&&<m.div key="ask-intro" exit={{opacity:0,transition:tween('in',.16)}}><AskIntro phone={phone} onAsk={askFromIntro} onLater={laterAskIntro}/></m.div>}</AnimatePresence>
   <AnimatePresence>{intro&&<m.div key="peel-intro" exit={{opacity:0,transition:tween('in',.16)}}><PeelIntro phone={phone} onTry={tryIntro} onDone={()=>setIntro(false)} onLater={laterIntro}/></m.div>}</AnimatePresence>
   <AnimatePresence>{panel==='search'&&<SearchPanel key="search" phone={phone} query={query} setQuery={setQuery} panel={search.panel} words={searchWords} asked={search.asked} onPick={chooseRow} onLiteral={search.searchLiteral} onAsk={search.ask} onClose={()=>setPanel(null)} tutor={askOn&&askChat.status==='on'?{paused:false,signIn:askChat.needsSignIn,onAsk:q=>openAsk(q,'search')}:null}/>}</AnimatePresence>
   {phone
    ?<>
     <Arrive ready={chromeReady&&!error&&!inspecting&&!about} delay={bodyDelay} edge={sideways?'left':'right'} order={1} className="view-dock is-phone" data-inset={inspecting?undefined:sideways?'left':'right'}><ViewPill vertical view={state.view} explode={state.explode} rotate={state.rotate} lighting={lighting} onView={setView} onRotate={()=>{track('display_toggled',{setting:'rotate',on:state.rotate?0:1});setState(s=>({...s,rotate:!s.rotate}));}} onLight={toggleLighting}/></Arrive>
-    {<Arrive ready={chromeReady&&!error&&!panel&&!inspecting&&!about&&!lighting&&!(phone&&feedbackPrompt)&&!peelList} delay={inspecting||returning?bodyDelay||.1:0} edge="bottom" order={3} className="bottom-bar" data-inset={!inspecting&&!panel?'bottom':undefined}>
+    {<Arrive ready={chromeReady&&!error&&!panel&&!inspecting&&!about&&!lighting&&!(phone&&feedbackPrompt)&&!peelList&&!askOpen} delay={inspecting||returning?bodyDelay||.1:0} edge="bottom" order={3} className="bottom-bar" data-inset={!inspecting&&!panel?'bottom':undefined}>
      {/* With the scalpel up the line fades out (the bar says what to do), rather than vanishing. */}
-     {!lighting&&<Hint id={hintId} className="hint-phone">{scalpel?'':state.explode>.8?'Drag to pan · Pinch to zoom':`${tap} any part to learn about it`}</Hint>}
+     <AnimatePresence initial={false} mode="popLayout">{askPill?<AskPill key="ask-pill" onOpen={()=>openAsk(null,'pill')}/>:null}</AnimatePresence>
+     {!lighting&&!askPill&&<Hint id={hintId} className="hint-phone">{scalpel?'':state.explode>.8?'Drag to pan · Pinch to zoom':`${tap} any part to learn about it`}</Hint>}
      <PhoneScalpelRow on={scalpel} count={peeled.length} fresh={scalpelFresh} onToggle={()=>scalpel?closeScalpel('button'):openScalpel('button')} onDone={()=>closeScalpel('done')} onCount={()=>togglePeelList('bar')} onUndo={()=>undoPeel('undo')}
       search={panel!=='search'?<SearchPill phone onOpen={()=>openPanel('search')}/>:<span className="search-pill-gap"/>} systems={<GlassButton className="systems-button" icon={<Layers3 size={18}/>} label="Systems" onClick={()=>openPanel('layers')} aria-expanded={panel==='layers'}/>}/>
     </Arrive>}
    </>
    :<>
     <AnimatePresence initial={false}>{focused?<Arrive key="focus-dock" ready delay={focusDelay} edge="bottom" order={1} className="view-dock is-focus" data-inset="bottom"><FocusPill view={state.view} options={focusOptions} onView={setView} onToggle={toggleFocus}/></Arrive>
-    :<Arrive key="body-dock" ready={chromeReady&&!error} delay={bodyDelay} edge="bottom" order={3} className="view-dock" data-inset="bottom"><ViewPill view={state.view} explode={state.explode} rotate={state.rotate} lighting={lighting} onView={setView} onRotate={()=>{track('display_toggled',{setting:'rotate',on:state.rotate?0:1});setState(s=>({...s,rotate:!s.rotate}));}} onLight={toggleLighting} onReset={reset}>{scalpelTools}</ViewPill></Arrive>}</AnimatePresence>
+    :<Arrive key="body-dock" ready={chromeReady&&!error} delay={bodyDelay} edge="bottom" order={3} className="view-dock" data-inset="bottom"><ViewPill view={state.view} explode={state.explode} rotate={state.rotate} lighting={lighting} onView={setView} onRotate={()=>{track('display_toggled',{setting:'rotate',on:state.rotate?0:1});setState(s=>({...s,rotate:!s.rotate}));}} onLight={toggleLighting} onReset={reset}>{scalpelTools}{askTool}</ViewPill></Arrive>}</AnimatePresence>
     <AnimatePresence>{peelList&&!focused&&<PeelList key="peel-list" items={peeledItems} onRestore={id=>restorePart(id,'list')} onAll={()=>restoreAll('list')} onClose={()=>setPeelList(false)}/>}</AnimatePresence>
     {<Arrive ready={chromeReady&&!error&&!focused&&!lighting} delay={bodyDelay} edge="bottom" order={4} className="hint-dock"><Hint id={hintId}>{scalpel?<>Drag to turn · <b>Double-click a part to peel it</b> · Esc puts the scalpel down</>:state.explode>.8?<>Drag to pan · Scroll to zoom</>:<>Drag to turn · Scroll to zoom · <b>{inspecting?`${tap} another part to switch`:`${tap} any part to learn about it`}</b></>}</Hint></Arrive>}
    </>}
