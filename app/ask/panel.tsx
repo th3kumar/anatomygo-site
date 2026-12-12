@@ -552,7 +552,7 @@ export function AskPanel(p: {
               <span className="t-meta">Asking about</span>
               <span className="ask-ctx">
                 <span className="ask-dot" style={{background: p.subject.color}} aria-hidden="true" />
-                {p.subject.name}
+                <span className="ask-ctx-name">{p.subject.name}</span>
               </span>
             </div>
           )}

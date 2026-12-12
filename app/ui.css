@@ -552,3 +552,8 @@ input.field{height:40px;padding:0 14px;flex:1;min-width:0}
 .step-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .step-chev{flex:none;color:var(--text-2)}
 .mini-steps .step:last-child,.prev-next .step:last-child{justify-content:flex-end}
+/* iPhone Safari zooms the whole page in when a text box with type under 16 px gets focus, and stays zoomed after:
+ * the Ask sheet then looked cut off on the right (12 Dec 2026). On touch screens every text box is 16 px. */
+@media (hover:none) and (pointer:coarse){
+ .studio :is(input:not([type=checkbox],[type=radio],[type=range]),textarea,select){font-size:16px}
+}
