@@ -1,5 +1,6 @@
 // The model client: one streamed chat call through OpenRouter, in the OpenAI-style chat format, so going straight to
-// a provider later is a change of URL and key, not a rewrite (decision D2).
+// a provider later is a change of URL and key, not a rewrite (decision D2). Amazon Bedrock (below) came first.
+import Anthropic from '@anthropic-ai/sdk';
 //
 // What we ask OpenRouter for, on every call (field names from openrouter.ai/docs, checked 10 Dec 2026):
 //  - `models`: the primary model, then the fallbacks, tried in order when a provider fails or is rate-limited;
@@ -139,5 +140,112 @@ export function openRouter(opts: {apiKey: string; url?: string; fetch?: typeof f
     });
     if (!res.ok || !res.body) throw new ModelError(res.status, `OpenRouter HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
     yield* readOpenRouter(res.body);
+  };
+}
+
+// ── Amazon Bedrock (Claude in Amazon Bedrock, the bedrock-mantle endpoint) ─────────────────────────────────────────
+// The same Claude model, billed by AWS (added 12 Dec 2026 when OpenRouter wouldn't take an Indian card). The endpoint
+// speaks the Claude Messages API, so this is the official Anthropic SDK pointed at it, with a Bedrock API key (bearer
+// token) instead of SigV4 (docs: platform.claude.com › Claude in Amazon Bedrock › Bearer tokens, read 12 Dec 2026):
+//  - base URL https://bedrock-mantle.{region}.api.aws/anthropic, model IDs with an `anthropic.` prefix;
+//  - the global endpoint type (no premium) is served from ap-south-1 (Mumbai);
+//  - thinking off (`disabled` is accepted on Claude Haiku 5.5 at its default effort): tutoring from given evidence
+//    doesn't need it, as with OpenRouter's `reasoning.effort: 'none'`;
+//  - no temperature: the SDK's API version (2026-10-21) rejects sampling parameters;
+//  - Bedrock doesn't return a cost, so it is worked out from the token counts at the list price below (Claude Haiku 5.5,
+//    prompts up to 100K tokens: $0.10 in, $0.50 out per million; cache reads 0.1×, cache writes 1.25×). Check it
+//    against the AWS bill after the first week.
+const PRICE: Record<string, {in: number; out: number}> = {'anthropic.claude-haiku-5-5': {in: 0.1, out: 0.5}};
+
+/** The OpenRouter model name in ask_private.config, as a Bedrock model ID: anthropic/claude-haiku-5.5 → anthropic.claude-haiku-5-5. */
+export function bedrockModelId(model: string): string {
+  return model.startsWith('anthropic/') ? `anthropic.${model.slice('anthropic/'.length).replace(/\./g, '-')}` : model;
+}
+
+export function bedrockCost(model: string, u: {in: number; cacheRead: number; cacheWrite: number; out: number}): number | null {
+  const p = PRICE[model];
+  if (!p) return null;
+  return (u.in * p.in + u.cacheRead * p.in * 0.1 + u.cacheWrite * p.in * 1.25 + u.out * p.out) / 1e6;
+}
+
+export function bedrock(opts: {apiKey: string; region?: string; model?: string; client?: Anthropic}): ModelStream {
+  const client =
+    opts.client ??
+    // No SDK retries: a failure goes to the next provider at once, inside the answer's 30 s.
+    new Anthropic({apiKey: opts.apiKey, baseURL: `https://bedrock-mantle.${opts.region ?? 'ap-south-1'}.api.aws/anthropic`, maxRetries: 0});
+  return async function* (req, signal) {
+    const model = opts.model ?? bedrockModelId(req.model);
+    const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+    const messages = req.messages.filter((m) => m.role !== 'system').map((m) => ({role: m.role as 'user' | 'assistant', content: m.content}));
+    const u = {in: 0, cacheRead: 0, cacheWrite: 0, out: 0};
+    try {
+      const stream = client.messages.stream(
+        {
+          model,
+          max_tokens: req.maxTokens,
+          // The fixed system prompt, marked cacheable (it is the same for every question).
+          system: [{type: 'text', text: system, cache_control: {type: 'ephemeral'}}],
+          messages,
+          thinking: {type: 'disabled'},
+        },
+        {signal},
+      );
+      let named = false;
+      for await (const ev of stream) {
+        if (ev.type === 'message_start') {
+          const s = ev.message.usage;
+          u.in = s.input_tokens ?? 0;
+          u.cacheRead = s.cache_read_input_tokens ?? 0;
+          u.cacheWrite = s.cache_creation_input_tokens ?? 0;
+          u.out = s.output_tokens ?? 0;
+        } else if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta' && ev.delta.text) {
+          yield named ? {text: ev.delta.text} : ((named = true), {text: ev.delta.text, model: `bedrock/${model}`});
+        } else if (ev.type === 'message_delta') {
+          if (ev.usage?.output_tokens != null) u.out = ev.usage.output_tokens;
+          if (ev.delta.stop_reason === 'refusal') throw new ModelError(502, 'Bedrock: the model refused');
+        }
+      }
+      yield {usage: {in: u.in + u.cacheRead + u.cacheWrite, cached: u.cacheRead, out: u.out, usd: bedrockCost(model, u)}};
+    } catch (e) {
+      if (e instanceof ModelError || signal.aborted) throw e;
+      // Typed SDK errors carry the HTTP status (APIConnectionError has none: a network failure).
+      if (e instanceof Anthropic.APIError) throw new ModelError(typeof e.status === 'number' ? e.status : 502, `Bedrock HTTP ${e.status ?? '-'}: ${e.message.slice(0, 200)}`);
+      throw e;
+    }
+  };
+}
+
+// ── Providers in order ────────────────────────────────────────────────────────────────────────────────────────────
+/** Account problems (no credit, bad key): the handler pauses Ask only when every provider answers with one of these. */
+const ACCOUNT = new Set([401, 402, 403]);
+
+/** Tries each provider in turn until one starts answering. A provider that fails before its first chunk (any HTTP
+ * error, a network failure) hands the question to the next; one that fails mid-answer can't, as the student has seen
+ * words. If all fail, the error thrown is an account error only if every provider's was (so one empty account doesn't
+ * switch Ask off while the other works); otherwise the first outage. */
+export function inOrder(providers: {name: string; stream: ModelStream}[]): ModelStream {
+  return async function* (req, signal) {
+    const failed: ModelError[] = [];
+    for (const p of providers) {
+      const it = p.stream(req, signal)[Symbol.asyncIterator]();
+      let step: IteratorResult<ModelChunk>;
+      try {
+        step = await it.next();
+      } catch (e) {
+        if (signal.aborted) throw e;
+        const err = e instanceof ModelError ? e : new ModelError(502, e instanceof Error ? e.message : String(e));
+        failed.push(new ModelError(err.status, `${p.name}: ${err.message}`));
+        console.error('ask provider failed, trying the next', p.name, err.status);
+        continue;
+      }
+      while (!step.done) {
+        yield step.value;
+        step = await it.next();
+      }
+      return;
+    }
+    if (!failed.length) throw new ModelError(503, 'no model provider configured');
+    const outage = failed.find((f) => !ACCOUNT.has(f.status));
+    throw outage ?? new ModelError(failed[0].status, failed.map((f) => f.message).join(' · '));
   };
 }

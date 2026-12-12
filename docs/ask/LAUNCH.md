@@ -106,3 +106,19 @@ from ask_private.turns group by 1 order by 1 desc;
 -- feedback
 select created_at, kind, rating, text from ask_private.feedback order by created_at desc;
 ```
+
+## Model providers: Amazon Bedrock first, OpenRouter as backup (12 Dec 2026)
+
+The same model (Claude Haiku 5.5) through two providers, tried in order. If one fails before the first word, for any reason (no credit, no access, outage), the same question goes to the next. Ask pauses itself only when **every** provider refuses the account. Code: `supabase/functions/_shared/ask/model.ts` (`bedrock`, `inOrder`); wiring in `edge.ts`.
+
+| Secret | What |
+|---|---|
+| `AWS_BEARER_TOKEN_BEDROCK` | Amazon Bedrock API key (long-term), generated in **ap-south-1 (Mumbai)**; a key works only in the region it was made in |
+| `BEDROCK_REGION` | optional, default `ap-south-1` |
+| `BEDROCK_MODEL` | optional, default from the config model: `anthropic/claude-haiku-5.5` → `anthropic.claude-haiku-5-5` |
+| `OPENROUTER_API_KEY` | the backup |
+| `ASK_PROVIDERS` | optional order, default `bedrock,openrouter`. Unset secrets are skipped |
+
+Switch order without a deploy: `supabase secrets set ASK_PROVIDERS=openrouter,bedrock`. Turn logs show which one answered (`model` = `bedrock/anthropic.claude-haiku-5-5`, or OpenRouter's name). Bedrock returns no cost, so `usd` is worked out from tokens at $0.10/$0.50 per million (model.ts › PRICE): check it against the AWS bill.
+
+AWS setup: Bedrock console (Mumbai) › model access for Claude Haiku 5.5 › API keys › long-term key. The key's IAM user needs `bedrock-mantle:CreateInference` and `bedrock-mantle:CallWithBearerToken`. Set an AWS Budgets alert ($10/month).
