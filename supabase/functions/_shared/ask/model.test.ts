@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ModelError, openRouter, readOpenRouter, type ModelChunk} from './model.ts';
+import Anthropic from '@anthropic-ai/sdk';
+import {bedrock, bedrockCost, bedrockModelId, inOrder, teamoModelId, teamoRouter, ModelError, openRouter, readOpenRouter, type ModelChunk, type ModelStream} from './model.ts';
 import {buildMessages, describeScene, evidenceBlock, PROMPT_VERSION, SYSTEM} from './prompt.ts';
 import {retrieve} from './retrieve.ts';
 import {pack} from './test-fixtures.ts';
@@ -126,4 +127,102 @@ test('NOT IN ATLAS appears only when the question named nothing we have', () => 
   assert.match(miss[1].content, /NOT IN ATLAS: brachial plexus/);
   const hit = buildMessages({q: 'how does the supraspinatus pump blood', scene: none, history: []}, retrieve(pack, {q: 'how does the supraspinatus pump blood', scene: none, history: []}));
   assert.ok(!hit[1].content.includes('NOT IN ATLAS'));
+});
+
+
+// ── Amazon Bedrock and the provider order ──
+
+/** An Anthropic client whose HTTP calls answer from a script: one Messages API event stream, or an error status. */
+function fakeBedrock(reply: {status: number; events?: unknown[]}, seen: {url?: string; body?: any; auth?: string | null} = {}) {
+  const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    seen.url = String(url);
+    seen.body = JSON.parse(String(init?.body));
+    seen.auth = new Headers(init?.headers).get('x-api-key') ?? new Headers(init?.headers).get('authorization');
+    if (reply.status !== 200) return new Response(JSON.stringify({type: 'error', error: {type: 'x', message: 'nope'}}), {status: reply.status, headers: {'content-type': 'application/json'}});
+    const sse = (reply.events ?? []).map((e: any) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+    return new Response(bytes(sse), {status: 200, headers: {'content-type': 'text/event-stream'}});
+  }) as typeof globalThis.fetch;
+  return new Anthropic({apiKey: 'bedrock-key', baseURL: 'https://bedrock-mantle.ap-south-1.api.aws/anthropic', maxRetries: 0, fetch});
+}
+const EVENTS = [
+  {type: 'message_start', message: {id: 'm', type: 'message', role: 'assistant', model: 'anthropic.claude-haiku-5-5', content: [], stop_reason: null, stop_sequence: null, usage: {input_tokens: 400, cache_read_input_tokens: 3000, cache_creation_input_tokens: 0, output_tokens: 1}}},
+  {type: 'content_block_start', index: 0, content_block: {type: 'text', text: ''}},
+  {type: 'content_block_delta', index: 0, delta: {type: 'text_delta', text: 'The deltoid '}},
+  {type: 'content_block_delta', index: 0, delta: {type: 'text_delta', text: 'lifts the arm.'}},
+  {type: 'content_block_stop', index: 0},
+  {type: 'message_delta', delta: {stop_reason: 'end_turn', stop_sequence: null}, usage: {output_tokens: 120}},
+  {type: 'message_stop'},
+];
+const REQ = {model: 'anthropic/claude-haiku-5.5', fallbacks: [], messages: [{role: 'system' as const, content: 'You are a tutor.'}, {role: 'user' as const, content: 'What does the deltoid do?'}], maxTokens: 300};
+
+test('bedrock: the OpenRouter model name becomes the Bedrock model ID', () => {
+  assert.equal(bedrockModelId('anthropic/claude-haiku-5.5'), 'anthropic.claude-haiku-5-5');
+  assert.equal(bedrockModelId('anthropic.claude-haiku-5-5'), 'anthropic.claude-haiku-5-5');
+});
+
+test('bedrock: streams the words, names the model once, and prices the usage', async () => {
+  const seen: {url?: string; body?: any; auth?: string | null} = {};
+  const out = await collect(bedrock({apiKey: 'x', client: fakeBedrock({status: 200, events: EVENTS}, seen)})(REQ, new AbortController().signal));
+  assert.equal(out.map((c) => c.text ?? '').join(''), 'The deltoid lifts the arm.');
+  assert.equal(out[0].model, 'bedrock/anthropic.claude-haiku-5-5');
+  assert.equal(out.filter((c) => c.model).length, 1);
+  const u = out.at(-1)!.usage!;
+  assert.deepEqual({in: u.in, cached: u.cached, out: u.out}, {in: 3400, cached: 3000, out: 120});
+  assert.equal(u.usd, bedrockCost('anthropic.claude-haiku-5-5', {in: 400, cacheRead: 3000, cacheWrite: 0, out: 120}));
+  assert.ok(u.usd! > 0 && u.usd! < 0.001);
+  // The request: Mantle's Messages path, the key as a header, the system prompt top-level and cacheable, thinking off.
+  assert.match(seen.url!, /^https:\/\/bedrock-mantle\.ap-south-1\.api\.aws\/anthropic\/v1\/messages/);
+  assert.ok(seen.auth?.includes('bedrock-key'));
+  assert.equal(seen.body.model, 'anthropic.claude-haiku-5-5');
+  assert.deepEqual(seen.body.system, [{type: 'text', text: 'You are a tutor.', cache_control: {type: 'ephemeral'}}]);
+  assert.deepEqual(seen.body.messages, [{role: 'user', content: 'What does the deltoid do?'}]);
+  assert.deepEqual(seen.body.thinking, {type: 'disabled'});
+  assert.equal(seen.body.temperature, undefined);
+});
+
+test('bedrock: an HTTP error keeps its status (403 = no model access, 402-style account problems pause Ask)', async () => {
+  await assert.rejects(collect(bedrock({apiKey: 'x', client: fakeBedrock({status: 403})})(REQ, new AbortController().signal)), (e: unknown) => e instanceof ModelError && e.status === 403);
+});
+
+const scripted = (o: {fail?: number; text?: string; failAfterFirst?: boolean}): ModelStream =>
+  async function* () {
+    if (o.fail && !o.failAfterFirst) throw new ModelError(o.fail, `HTTP ${o.fail}`);
+    yield {text: o.text ?? 'ok', model: o.text ?? 'm'};
+    if (o.failAfterFirst) throw new ModelError(o.fail ?? 502, 'mid-stream');
+  };
+const run = (providers: {name: string; stream: ModelStream}[]) => collect(inOrder(providers)(REQ, new AbortController().signal));
+
+test('providers: the first that answers wins; a failure before the first word hands over to the next', async () => {
+  assert.deepEqual((await run([{name: 'bedrock', stream: scripted({text: 'B'})}, {name: 'openrouter', stream: scripted({text: 'O'})}])).map((c) => c.text), ['B']);
+  assert.deepEqual((await run([{name: 'bedrock', stream: scripted({fail: 403})}, {name: 'openrouter', stream: scripted({text: 'O'})}])).map((c) => c.text), ['O']);
+  assert.deepEqual((await run([{name: 'bedrock', stream: scripted({fail: 500})}, {name: 'openrouter', stream: scripted({text: 'O'})}])).map((c) => c.text), ['O']);
+});
+
+test('providers: Ask pauses (account error) only when every provider refuses the account', async () => {
+  await assert.rejects(run([{name: 'bedrock', stream: scripted({fail: 403})}, {name: 'openrouter', stream: scripted({fail: 402})}]), (e: unknown) => e instanceof ModelError && e.status === 403 && /bedrock.*openrouter/.test(e.message));
+  // One account empty, the other down: an outage, not a pause.
+  await assert.rejects(run([{name: 'bedrock', stream: scripted({fail: 503})}, {name: 'openrouter', stream: scripted({fail: 402})}]), (e: unknown) => e instanceof ModelError && e.status === 503);
+  await assert.rejects(run([]), (e: unknown) => e instanceof ModelError && e.status === 503);
+});
+
+test('providers: a failure after words have been sent is not retried elsewhere', async () => {
+  await assert.rejects(run([{name: 'bedrock', stream: scripted({text: 'B', fail: 502, failAfterFirst: true})}, {name: 'openrouter', stream: scripted({text: 'O'})}]), /mid-stream/);
+});
+
+test('teamorouter: bare model ID, thinking off, usage priced, an empty wallet reads as no credit (402)', async () => {
+  assert.equal(teamoModelId('anthropic/claude-haiku-5.5'), 'claude-haiku-5-5');
+  let body: any;
+  const ok = (async (_u: unknown, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body));
+    return new Response(bytes(chunk({model: 'claude-haiku-5-5', choices: [{delta: {content: 'Lifts '}}]}) + chunk({choices: [{delta: {content: 'the arm.'}}]}) + chunk({choices: [{delta: {}}], usage: {prompt_tokens: 3400, completion_tokens: 100, prompt_tokens_details: {cached_tokens: 3000}}}) + 'data: [DONE]\n\n'), {status: 200});
+  }) as typeof fetch;
+  const out = await collect(teamoRouter({apiKey: 'k', fetch: ok})(REQ, new AbortController().signal));
+  assert.equal(out.map((c) => c.text ?? '').join(''), 'Lifts the arm.');
+  assert.deepEqual(out.filter((c) => c.model).map((c) => c.model), ['teamo/claude-haiku-5-5']);
+  assert.equal(body.model, 'claude-haiku-5-5');
+  assert.deepEqual(body.thinking, {type: 'disabled'});
+  assert.equal(body.reasoning, undefined);
+  assert.equal(out.at(-1)!.usage!.usd, bedrockCost('anthropic.claude-haiku-5-5', {in: 400, cacheRead: 3000, cacheWrite: 0, out: 100}));
+  const empty = (async () => new Response(JSON.stringify({error: {type: 'insufficient_balance', message: 'Recharge'}}), {status: 400})) as typeof fetch;
+  await assert.rejects(collect(teamoRouter({apiKey: 'k', fetch: empty})(REQ, new AbortController().signal)), (e: unknown) => e instanceof ModelError && e.status === 402);
 });

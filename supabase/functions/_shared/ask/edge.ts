@@ -7,12 +7,13 @@
 //
 // Deploy (after the migration is applied and the secrets are set; docs/ask/README.md › Infra checklist):
 //   supabase secrets set ASK_HASH_SECRET=<64 random chars> ASK_EVAL_TOKEN=<random> OPENROUTER_API_KEY=<key>
+//   supabase secrets set AWS_BEARER_TOKEN_BEDROCK=<Bedrock API key> BEDROCK_REGION=ap-south-1   (optional: ASK_PROVIDERS)
 //   npm run ask:bundle && supabase functions deploy ask --no-verify-jwt
 // --no-verify-jwt because the site sends the publishable key, not a user JWT; the handler checks origin and quotas.
 // Call it pinned next to the database: /functions/v1/ask?forceFunctionRegion=<database region>.
 import {handle, type AskConfig, type Gate, type TurnLog} from './handler.ts';
 import type {AskEvent} from './contract.ts';
-import {openRouter} from './model.ts';
+import {bedrock, inOrder, openRouter, teamoRouter, type ModelStream} from './model.ts';
 import {loadPack, type Pack, type PackFile} from './pack.ts';
 
 // The two runtime globals we use, declared here so this file type-checks without Deno's type package.
@@ -97,7 +98,33 @@ async function userOf(token: string): Promise<string | null> {
   return id;
 }
 
-const model = openRouter({apiKey: env('OPENROUTER_API_KEY')});
+// Model providers, in the order of ASK_PROVIDERS (default "bedrock,openrouter"; also "teamorouter"); one without its
+// secret is skipped.
+// A provider that fails before answering hands the question to the next (model.ts › inOrder). To switch the order:
+//   supabase secrets set ASK_PROVIDERS=openrouter,bedrock
+const available: Record<string, () => ModelStream | null> = {
+  bedrock: () => {
+    const key = Deno.env.get('AWS_BEARER_TOKEN_BEDROCK');
+    return key ? bedrock({apiKey: key, region: env('BEDROCK_REGION', 'ap-south-1'), model: Deno.env.get('BEDROCK_MODEL') || undefined}) : null;
+  },
+  teamorouter: () => {
+    const key = Deno.env.get('TEAMOROUTER_API_KEY');
+    return key ? teamoRouter({apiKey: key}) : null;
+  },
+  openrouter: () => {
+    const key = Deno.env.get('OPENROUTER_API_KEY');
+    return key ? openRouter({apiKey: key}) : null;
+  },
+};
+const providers = env('ASK_PROVIDERS', 'bedrock,openrouter')
+  .split(',')
+  .map((n) => n.trim())
+  .flatMap((name) => {
+    const stream = available[name]?.();
+    return stream ? [{name, stream}] : [];
+  });
+console.log('ask providers', providers.map((p) => p.name).join(' → ') || 'none');
+const model = inOrder(providers);
 const hashSecret = env('ASK_HASH_SECRET');
 const evalToken = env('ASK_EVAL_TOKEN', '');
 
