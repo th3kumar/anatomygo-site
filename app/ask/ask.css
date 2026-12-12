@@ -80,7 +80,8 @@
 .ask-quiz-act{display:flex;align-items:center;gap:4px;margin-top:4px}
 .ask-f{padding:10px 14px 14px;flex:none}
 .ask-ctx-row{display:flex;align-items:center;gap:8px;margin:0 2px 8px}
-.ask-ctx-row .t-meta{font-size:12px}
+.ask-ctx-row .t-meta{font-size:12px;flex:none}
+.ask-ctx-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ask-ctx{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;background:var(--fill);border:1px solid var(--hair-3);font-size:12px;font-weight:500;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%}
 .ask-left{margin:0 2px 8px;font-size:12px;color:#c08a2e}
 .ask-cmp{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--fill);border:1px solid var(--hair-3)}
