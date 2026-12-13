@@ -8,6 +8,7 @@ import {QUIZ_ENABLED, type AskAction, type AskChip, type AskTerm} from './contra
 import type {Pack} from './pack.ts';
 import type {Evidence, EvidenceStructure} from './protocol.ts';
 import {mentions, questionWords} from './retrieve.ts';
+import {singular} from '../../../../app/search/text.ts';
 
 /** A name covering more meshes than this is a region ("shoulder", "chest"): not worth a link. */
 const HUGE = 150;
@@ -18,7 +19,13 @@ const REGION_WORDS = new Set(
 );
 /** Phrases that read as anatomy but aren't one structure here: "the atlas" is the app (not the first vertebra), the
  * chest wall is many structures. */
-const NOT_A_LINK = new Set(['atlas', 'chest wall', 'abdominal wall']);
+const NOT_A_LINK = new Set(['atlas', 'chest wall', 'abdominal wall', 'palate', 'tissue']);
+/** Words that make the name before them part of another thing's name: "gluteal tuberosity" is on the femur, not the
+ * gluteal muscles; "obturator nerve" isn't the obturator muscle; "pectoral nerves", "intercostal vessels", "deltoid
+ * tuberosity". The atlas match covers only the first word, so a link there would open the wrong structure. */
+const NAME_TAIL = new Set(
+  'tuberosity tubercle membrane nerve nerves vessel vessels artery arteries vein veins group groups node nodes condyle condyles foramen fossa notch groove surface line crest process border region branch branches plexus sinus canal space triangle aponeurosis fascia retinaculum bursa tendon'.split(' '),
+);
 
 const sideOf = (s: EvidenceStructure | undefined) => (s?.label.endsWith('(left)') ? 'left' : 'right');
 
@@ -51,7 +58,12 @@ export function termsIn(pack: Pack, answer: string, evidence: Evidence, actions:
     if (m.weak || m.entries.length !== 1) continue;
     const e = m.entries[0];
     if (seen.has(e) || shown.has(e) || e.elements.length > HUGE) continue;
-    if (m.end - m.start === 1 && REGION_WORDS.has(words[m.start])) continue;
+    // The search box's guesses are for what students type. In the model's own words only one kind holds: a muscle's
+    // usual short name ("biceps", "triceps"). Not a typo fix ("forward" → forearm, "screen" → spleen) and not a word
+    // that merely starts a name ("tibial" → tibialis anterior, "femoral" → femoral vein).
+    if (m.via === 'search' && !(e.system === 'muscular' && e.name.toLowerCase().split(' ')[0] === words[m.start])) continue;
+    if (m.end - m.start === 1 && REGION_WORDS.has(singular(words[m.start]))) continue;
+    if (NAME_TAIL.has(words[m.end] ?? '')) continue;
     const phrase = words.slice(m.start, m.end).join(' ');
     if (NOT_A_LINK.has(phrase) || /\bwall$/.test(phrase)) continue;
     const text = findText(answer, words.slice(m.start, m.end));
