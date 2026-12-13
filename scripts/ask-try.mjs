@@ -2,7 +2,7 @@
 // in-memory database. No deploy needed.
 //
 //   npm run ask:try -- "what does the supraspinatus do?"                 prints what the model would read (no key)
-//   OPENROUTER_API_KEY=sk-or-… npm run ask:try -- "…" --model anthropic/claude-haiku-5.5   (or a key in ~/.config/anatomygo/openrouter-key)
+//   OPENROUTER_API_KEY=sk-or-… npm run ask:try -- "…" --model anthropic/claude-sonnet-5.5   (or a key in ~/.config/anatomygo/openrouter-key)
 //   options: --pack /tmp/ask-pack.json (default dist/ask-pack.json) · --selected FJ1506 · --raw (show the model's own text)
 //
 // With a key it streams the answer: scene actions as they arrive, the words, citations, first-word time and cost.
@@ -16,7 +16,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const args=process.argv.slice(2);
 const opt=(name,fallback)=>{const i=args.indexOf(name);if(i<0)return fallback;const v=args[i+1];args.splice(i,2);return v;};
-const packFile=opt('--pack',`${root}dist/ask-pack.json`),model=opt('--model','anthropic/claude-haiku-5.5'),selected=opt('--selected','');
+const packFile=opt('--pack',`${root}dist/ask-pack.json`),model=opt('--model','anthropic/claude-sonnet-5.5'),selected=opt('--selected',''),effort=opt('--effort','high');
 const raw=args.includes('--raw');if(raw)args.splice(args.indexOf('--raw'),1);
 const q=args.join(' ').trim();
 if(!q){console.error('Usage: npm run ask:try -- "your question" [--model id] [--pack file] [--selected FJ1506] [--raw]');process.exit(2);}
@@ -49,7 +49,7 @@ if(!key){
 const real=m.openRouter({apiKey:key});let rawText='';
 const modelStream=async function*(req,signal){for await(const c of real(req,signal)){if(c.text)rawText+=c.text;yield c;}};
 const deps={origins:['http://local'],hashSecret:'l'.repeat(32),evalToken:'local',
- config:async()=>({enabled:true,model,fallbacks:[],prompt_version:m.PROMPT_VERSION,max_out:400,anon_per_day:1e6,signed_per_day:1e6,ip_per_day:1e6,daily_usd_cap:1000}),
+ config:async()=>({enabled:true,model,fallbacks:[],prompt_version:m.PROMPT_VERSION,max_out:effort==='none'?400:4000,effort,anon_per_day:1e6,signed_per_day:1e6,ip_per_day:1e6,daily_usd_cap:1000}),
  pack:async()=>pack,gate:async()=>({device:0,ip:0,minute:0,usd:0}),cacheGet:async()=>null,cachePut:async()=>{},model:modelStream,
  log:async row=>{deps.row=row;},waitUntil:p=>{deps.pending.push(p);},pending:[]};
 const t0=Date.now();

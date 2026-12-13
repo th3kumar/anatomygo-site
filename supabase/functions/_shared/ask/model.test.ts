@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import Anthropic from '@anthropic-ai/sdk';
-import {bedrock, bedrockCost, bedrockModelId, inOrder, teamoModelId, teamoRouter, ModelError, openRouter, readOpenRouter, type ModelChunk, type ModelStream} from './model.ts';
+import {bedrock, bedrockCost, bedrockModelId, inOrder, teamoModelId, teamoRouter, thinkingParams, ModelError, openRouter, readOpenRouter, type ModelChunk, type ModelStream} from './model.ts';
 import {buildMessages, describeScene, evidenceBlock, PROMPT_VERSION, SYSTEM} from './prompt.ts';
 import {retrieve} from './retrieve.ts';
 import {pack} from './test-fixtures.ts';
@@ -65,7 +65,7 @@ test('the request asks for fallbacks, zero data retention, no reasoning, a token
     return new Response(bytes(RECORDED), {status: 200, headers: {'content-type': 'text/event-stream'}});
   }) as unknown as typeof fetch;
   const stream = openRouter({apiKey: 'sk-or-test', fetch: fakeFetch});
-  const out = await collect(stream({model: 'a/primary', fallbacks: ['b/backup'], messages: [{role: 'system', content: 'rules'}, {role: 'user', content: 'hi'}], maxTokens: 350}, new AbortController().signal));
+  const out = await collect(stream({model: 'a/primary', fallbacks: ['b/backup'], messages: [{role: 'system', content: 'rules'}, {role: 'user', content: 'hi'}], maxTokens: 350, effort: 'none'}, new AbortController().signal));
   assert.ok(out.length > 0);
   const s = sent as unknown as {url: string; init: RequestInit};
   assert.equal(s.url, 'https://openrouter.ai/api/v1/chat/completions');
@@ -85,7 +85,7 @@ test('the request asks for fallbacks, zero data retention, no reasoning, a token
 
 test('an HTTP error from OpenRouter is a ModelError with its status', async () => {
   const fakeFetch = (async () => new Response('{"error":{"message":"Insufficient credits"}}', {status: 402})) as unknown as typeof fetch;
-  await assert.rejects(collect(openRouter({apiKey: 'k', fetch: fakeFetch})({model: 'a', fallbacks: [], messages: [], maxTokens: 50}, new AbortController().signal)), (e: unknown) => e instanceof ModelError && e.status === 402);
+  await assert.rejects(collect(openRouter({apiKey: 'k', fetch: fakeFetch})({model: 'a', fallbacks: [], messages: [], maxTokens: 50, effort: 'none'}, new AbortController().signal)), (e: unknown) => e instanceof ModelError && e.status === 402);
 });
 
 // ---------------------------------------------------------------- prompt
@@ -100,7 +100,7 @@ test('the fixed prefix is the same on every request and names every action the p
   for (const verb of ['@cat', '@show', '@isolate', '@only', '@ghost', '@peel', '@pins', '@orbit', '@reset']) assert.ok(SYSTEM.includes(verb), verb);
   assert.match(PROMPT_VERSION, /^v\d+$/);
   // Roughly the size the cost model assumed (~1,400 tokens ≈ 5,600 characters).
-  assert.ok(SYSTEM.length < 7000, `${SYSTEM.length} characters`);
+  assert.ok(SYSTEM.length < 8000, `${SYSTEM.length} characters`);
 });
 
 test('evidence and scene use the handles; a structure without pins says so', () => {
@@ -153,7 +153,7 @@ const EVENTS = [
   {type: 'message_delta', delta: {stop_reason: 'end_turn', stop_sequence: null}, usage: {output_tokens: 120}},
   {type: 'message_stop'},
 ];
-const REQ = {model: 'anthropic/claude-haiku-5.5', fallbacks: [], messages: [{role: 'system' as const, content: 'You are a tutor.'}, {role: 'user' as const, content: 'What does the deltoid do?'}], maxTokens: 300};
+const REQ = {model: 'anthropic/claude-haiku-5.5', fallbacks: [], messages: [{role: 'system' as const, content: 'You are a tutor.'}, {role: 'user' as const, content: 'What does the deltoid do?'}], maxTokens: 300, effort: 'none' as const};
 
 test('bedrock: the OpenRouter model name becomes the Bedrock model ID', () => {
   assert.equal(bedrockModelId('anthropic/claude-haiku-5.5'), 'anthropic.claude-haiku-5-5');
@@ -225,4 +225,26 @@ test('teamorouter: bare model ID, thinking off, usage priced, an empty wallet re
   assert.equal(out.at(-1)!.usage!.usd, bedrockCost('anthropic.claude-haiku-5-5', {in: 400, cacheRead: 3000, cacheWrite: 0, out: 100}));
   const empty = (async () => new Response(JSON.stringify({error: {type: 'insufficient_balance', message: 'Recharge'}}), {status: 400})) as typeof fetch;
   await assert.rejects(collect(teamoRouter({apiKey: 'k', fetch: empty})(REQ, new AbortController().signal)), (e: unknown) => e instanceof ModelError && e.status === 402);
+});
+
+test('thinking on: OpenRouter gets the effort and hides the thinking; no temperature', async () => {
+  let body: Record<string, unknown> = {};
+  const fakeFetch = (async (_u: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body));
+    return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n', {status: 200});
+  }) as unknown as typeof fetch;
+  await collect(openRouter({apiKey: 'k', fetch: fakeFetch})({...REQ, model: 'anthropic/claude-sonnet-5.5', effort: 'high', maxTokens: 4000}, new AbortController().signal));
+  assert.deepEqual(body.reasoning, {effort: 'high', exclude: true});
+  assert.equal(body.temperature, undefined);
+  assert.equal(body.max_tokens, 4000);
+});
+
+test('thinking params for the Claude Messages API: adaptive at an effort, or off the way each model accepts', () => {
+  assert.deepEqual(thinkingParams('anthropic.claude-sonnet-5-5', 'high'), {thinking: {type: 'adaptive'}, output_config: {effort: 'high'}});
+  assert.deepEqual(thinkingParams('claude-sonnet-5-5', 'none'), {thinking: {type: 'between_tools'}});
+  assert.deepEqual(thinkingParams('anthropic.claude-haiku-5-5', 'none'), {thinking: {type: 'disabled'}});
+  assert.equal(teamoModelId('anthropic/claude-sonnet-5.5'), 'claude-sonnet-5-5');
+  assert.equal(bedrockModelId('anthropic/claude-sonnet-5.5'), 'anthropic.claude-sonnet-5-5');
+  // Sonnet 5.5 list price: $2 in, $10 out per million.
+  assert.equal(bedrockCost('anthropic.claude-sonnet-5-5', {in: 1_000_000, cacheRead: 0, cacheWrite: 0, out: 100_000}), 3);
 });

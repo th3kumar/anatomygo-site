@@ -33,7 +33,14 @@ reset role;
 set local role service_role;
 select pg_temp.assert_true((public.ask_config()->>'enabled')::boolean=false,'tutor starts switched off');
 select pg_temp.assert_true(public.ask_config()->>'prompt_version'='v4','default prompt version');
-select pg_temp.assert_true((public.ask_config()->>'anon_per_day')::int=10 and (public.ask_config()->>'signed_per_day')::int=30,'10 a day signed out, 15 signed in');
+select pg_temp.assert_true((public.ask_config()->>'anon_per_day')::int=10 and (public.ask_config()->>'signed_per_day')::int=30,'10 a day signed out, 30 signed in (production: 200 since 14 Dec)');
+select pg_temp.assert_true(public.ask_config()->>'effort'='none','thinking starts off (202612140001)');
+reset role;
+select pg_temp.assert_denied($q$update ask_private.config set effort='max' where id=1$q$,'check constraint');
+select pg_temp.assert_denied($q$update ask_private.config set max_out=9000 where id=1$q$,'check constraint');
+update ask_private.config set effort='high',max_out=4000 where id=1;
+update ask_private.config set effort='none',max_out=350 where id=1;
+set local role service_role;
 select public.ask_log(jsonb_build_object('id','00000000-0000-0000-0000-0000000000a1','device',repeat('a',32),'ip',repeat('b',32),'route','llm',
  'question','What does the deltoid do?','structures',jsonb_build_array('FJ1001'),'actions',jsonb_build_array(jsonb_build_object('type','show')),
  'flags',jsonb_build_array('uncited'),'usd',0.0003,'total_ms',2400,'client','web/test'));
