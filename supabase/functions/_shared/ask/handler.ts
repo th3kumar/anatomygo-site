@@ -12,7 +12,7 @@ import {AskInputError, encodeEvent, parseEvents, parseFeedback, parseRequest, re
 import {backOnTopic, chipsFor, termsIn} from './followups.ts';
 import {fastPath} from './fast.ts';
 import {createPlanner} from './plan.ts';
-import type {ModelStream, Usage} from './model.ts';
+import {EFFORTS, type Effort, type ModelStream, type Usage} from './model.ts';
 import type {Pack} from './pack.ts';
 import {buildMessages, PROMPT_VERSION} from './prompt.ts';
 import {createParser, STOP_FOR, type Category, type FlagReason, type Item} from './protocol.ts';
@@ -82,6 +82,8 @@ export interface AskConfig {
   fallbacks: string[];
   prompt_version: string;
   max_out: number;
+  /** Thinking before the answer ('none' = off). Older rows without the column mean off. */
+  effort?: Effort;
   anon_per_day: number;
   signed_per_day: number;
   ip_per_day: number;
@@ -126,7 +128,7 @@ export interface Deps {
   waitUntil: (p: Promise<unknown>) => void;
   now?: () => number;
   turnId?: () => string;
-  /** The whole model answer must finish within this (default 30 s); the edge limit is 150 s. */
+  /** The whole model answer must finish within this (default 45 s, thinking included); the edge limit is 150 s. */
   timeoutMs?: number;
 }
 
@@ -411,7 +413,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   // Start the model now; the gate answer (a few ms next to the database) lands long before its first word.
   const abort = new AbortController();
-  const upstream = deps.model({model: cfg.model, fallbacks: cfg.fallbacks, messages: buildMessages(input, found), maxTokens: cfg.max_out}, abort.signal)[Symbol.asyncIterator]();
+  const upstream = deps.model({model: cfg.model, fallbacks: cfg.fallbacks, messages: buildMessages(input, found), maxTokens: cfg.max_out, effort: EFFORTS.includes(cfg.effort as Effort) ? (cfg.effort as Effort) : 'none'}, abort.signal)[Symbol.asyncIterator]();
   const first = upstream.next();
   first.catch(() => {}); // handled in the stream; never an unhandled rejection if we stop before reading it
   const g = await gate;
@@ -459,7 +461,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       const timer = setTimeout(() => {
         timedOut = true;
         abort.abort();
-      }, deps.timeoutMs ?? 30_000);
+      }, deps.timeoutMs ?? 45_000);
 
       const stopWith = (kind: StopKind) => {
         stopped = kind;

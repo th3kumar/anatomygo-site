@@ -70,6 +70,19 @@ where id = 1;
 The function rereads this within a minute. Limits are already set: 10 a day signed out, 30 signed in, 600 per network,
 $2 a day spend cap.
 
+Since 14 Dec (migration 202612140001, prompt v5) the model is Claude Sonnet 5.5 and thinks before it answers:
+
+```sql
+update ask_private.config
+set model = 'anthropic/claude-sonnet-5.5', effort = 'high', max_out = 4000, prompt_version = 'v5',
+    signed_per_day = 200, daily_usd_cap = 10
+where id = 1;
+```
+
+`effort` is 'none' | 'low' | 'medium' | 'high'. Sonnet 5.5 on OpenRouter refuses 'none' (its thinking is mandatory
+there), and at 'medium' it mostly skips thinking, so 'high' is the setting; adaptive thinking still decides how much.
+Measured 14 Dec: 2–9 s per answer, $0.002–0.012 each. max_out covers the thinking too, so keep it at 4000 or more.
+
 ## 6. Try it yourself on the live site
 
 Open https://anatomygo.in/?ask=1 (only your tab sees Ask). Ask two or three questions, try a card's Ask box, peel,

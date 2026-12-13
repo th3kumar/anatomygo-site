@@ -41,7 +41,7 @@ export type AskStatus = 'unknown' | 'on' | 'paused';
 /** "Peel the next layer": only the viewer knows what is in front now, so the browser does it, without the server. */
 const NEXT_LAYER = /^\s*(please\s+)?((peel|remove|cut|lift)( away)? (the )?(next|another)( layer| one| part)?|(go )?deeper|next layer)\s*(please)?[.!?]*\s*$/i;
 const SLOW_MS = 10_000;
-const GIVE_UP_MS = 35_000;
+const GIVE_UP_MS = 50_000; // past the function's own 45 s, so its error arrives first
 const RELEASE_MS = 1_500;
 /** "3 beta questions left today" shows from this many left. */
 export const LOW_LEFT = 3;

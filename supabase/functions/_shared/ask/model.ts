@@ -6,8 +6,10 @@ import Anthropic from '@anthropic-ai/sdk';
 //  - `models`: the primary model, then the fallbacks, tried in order when a provider fails or is rate-limited;
 //  - `provider.zdr: true` and `provider.data_collection: 'deny'`: only endpoints that keep no prompts and don't train
 //    on them (school students use the site);
-//  - `reasoning.effort: 'none'`: no hidden thinking; tutoring from given evidence doesn't need it, and it costs
-//    seconds. A model whose reasoning is mandatory rejects this, so the bake-off only picks models that accept it;
+//  - `reasoning.effort` from ask_private.config.effort: 'none' for no hidden thinking (cheap, fastest first word), or
+//    'low' | 'medium' | 'high' to let the model think before it answers (14 Dec 2026: on, at 'high', with Claude Sonnet
+//    5.5 — on OpenRouter 'medium' often skipped thinking altogether). The thinking is never shown or logged: only the
+//    answer streams; its tokens are billed as output and count against max_tokens, so max_out leaves room for it;
 //  - `max_tokens` from ask_private.config, so a runaway answer can't run up the bill;
 //  - `usage.include`: token counts and the cost in the last chunk, for the log and the daily spend cap.
 
@@ -19,8 +21,13 @@ export interface ModelRequest {
   model: string;
   fallbacks: string[];
   messages: ChatMessage[];
+  /** Includes the thinking when effort isn't 'none'. */
   maxTokens: number;
+  /** How hard the model may think before answering; 'none' turns thinking off. */
+  effort: Effort;
 }
+export const EFFORTS = ['none', 'low', 'medium', 'high'] as const;
+export type Effort = (typeof EFFORTS)[number];
 export interface Usage {
   in: number | null;
   cached: number | null;
@@ -131,9 +138,10 @@ export function openRouter(opts: {apiKey: string; url?: string; fetch?: typeof f
         // others cache automatically and ignore the mark.
         messages: req.messages.map((m) => (m.role === 'system' ? {role: 'system', content: [{type: 'text', text: m.content, cache_control: {type: 'ephemeral'}}]} : m)),
         max_tokens: req.maxTokens,
-        temperature: 0.3,
+        // No temperature: Claude 5.5 models accept only the default, and thinking needs it.
         stream: true,
-        reasoning: {effort: 'none'},
+        // `exclude`: the thinking isn't sent to us at all (we'd only throw it away).
+        reasoning: req.effort === 'none' ? {effort: 'none'} : {effort: req.effort, exclude: true},
         provider: {zdr: true, data_collection: 'deny'},
         usage: {include: true},
       }),
@@ -149,13 +157,23 @@ export function openRouter(opts: {apiKey: string; url?: string; fetch?: typeof f
 // token) instead of SigV4 (docs: platform.claude.com › Claude in Amazon Bedrock › Bearer tokens, read 12 Dec 2026):
 //  - base URL https://bedrock-mantle.{region}.api.aws/anthropic, model IDs with an `anthropic.` prefix;
 //  - the global endpoint type (no premium) is served from ap-south-1 (Mumbai);
-//  - thinking off (`disabled` is accepted on Claude Haiku 5.5 at its default effort): tutoring from given evidence
-//    doesn't need it, as with OpenRouter's `reasoning.effort: 'none'`;
+//  - thinking from the config's effort (see thinkingParams): adaptive thinking at that effort, or off;
 //  - no temperature: the SDK's API version (2026-10-21) rejects sampling parameters;
 //  - Bedrock doesn't return a cost, so it is worked out from the token counts at the list price below (Claude Haiku 5.5,
 //    prompts up to 100K tokens: $0.10 in, $0.50 out per million; cache reads 0.1×, cache writes 1.25×). Check it
 //    against the AWS bill after the first week.
-const PRICE: Record<string, {in: number; out: number}> = {'anthropic.claude-haiku-5-5': {in: 0.1, out: 0.5}};
+const PRICE: Record<string, {in: number; out: number}> = {
+  'anthropic.claude-haiku-5-5': {in: 0.1, out: 0.5},
+  'anthropic.claude-sonnet-5-5': {in: 2, out: 10},
+};
+
+/** Claude Messages API thinking settings for an effort. Off: Haiku takes `disabled`; Sonnet 5.5 rejects it and
+ * takes `between_tools` instead (thinking only between tool calls, and we send no tools, so none). On: adaptive
+ * thinking (the model decides how much) at that effort. */
+export function thinkingParams(model: string, effort: Effort): {thinking: {type: 'disabled' | 'between_tools' | 'adaptive'}; output_config?: {effort: Exclude<Effort, 'none'>}} {
+  if (effort === 'none') return {thinking: {type: /sonnet-5-5/.test(model) ? 'between_tools' : 'disabled'}};
+  return {thinking: {type: 'adaptive'}, output_config: {effort}};
+}
 
 /** The OpenRouter model name in ask_private.config, as a Bedrock model ID: anthropic/claude-haiku-5.5 → anthropic.claude-haiku-5-5. */
 export function bedrockModelId(model: string): string {
@@ -171,7 +189,7 @@ export function bedrockCost(model: string, u: {in: number; cacheRead: number; ca
 export function bedrock(opts: {apiKey: string; region?: string; model?: string; client?: Anthropic}): ModelStream {
   const client =
     opts.client ??
-    // No SDK retries: a failure goes to the next provider at once, inside the answer's 30 s.
+    // No SDK retries: a failure goes to the next provider at once, inside the answer's 45 s.
     new Anthropic({apiKey: opts.apiKey, baseURL: `https://bedrock-mantle.${opts.region ?? 'ap-south-1'}.api.aws/anthropic`, maxRetries: 0});
   return async function* (req, signal) {
     const model = opts.model ?? bedrockModelId(req.model);
@@ -186,8 +204,8 @@ export function bedrock(opts: {apiKey: string; region?: string; model?: string; 
           // The fixed system prompt, marked cacheable (it is the same for every question).
           system: [{type: 'text', text: system, cache_control: {type: 'ephemeral'}}],
           messages,
-          thinking: {type: 'disabled'},
-        },
+          ...(thinkingParams(model, req.effort) as Record<string, unknown>),
+        } as Anthropic.MessageStreamParams,
         {signal},
       );
       let named = false;
@@ -253,7 +271,7 @@ export function inOrder(providers: {name: string; stream: ModelStream}[]): Model
 // ── TeamoRouter (added 12 Dec 2026, a stopgap while OpenRouter and Bedrock wait on payment) ────────────────────────
 // An OpenAI-style gateway (api.teamorouter.com/v1) with the same Claude model under its bare ID (claude-haiku-5-5).
 // Its stream has OpenRouter's chunk shape, so readOpenRouter reads it. Differences, checked by hand on 12 Dec:
-//  - it rejects `reasoning.effort: 'none'`; `thinking: {type: 'disabled'}` passes through (first word ~2.0 s vs 2.8 s);
+//  - it rejects `reasoning.effort: 'none'`; Claude's own `thinking` (and `output_config`) pass through (thinkingParams);
 //  - no cost in the usage: priced from tokens like Bedrock (its own price may be higher: check the wallet);
 //  - an empty wallet is an HTTP 400 `insufficient_balance`, read here as 402 so the pause rule treats it as no credit.
 export function teamoModelId(model: string): string {
@@ -274,7 +292,7 @@ export function teamoRouter(opts: {apiKey: string; url?: string; fetch?: typeof 
         messages: req.messages.map((m) => (m.role === 'system' ? {role: 'system', content: [{type: 'text', text: m.content, cache_control: {type: 'ephemeral'}}]} : m)),
         max_tokens: req.maxTokens,
         stream: true,
-        thinking: {type: 'disabled'},
+        ...thinkingParams(model, req.effort),
         stream_options: {include_usage: true},
       }),
     });
