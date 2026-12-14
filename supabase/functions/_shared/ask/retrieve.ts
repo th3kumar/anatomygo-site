@@ -147,6 +147,10 @@ interface Mention {
   pins: PackPin[];
   /** A single generic word ("head", "neck"): used only when nothing better is named. */
   weak: boolean;
+  /** 'name': the words are a name or alias in the atlas. 'search': the search box's guess for one leftover word (a typo
+   * it corrects, or a word that starts a name: "biceps" → biceps brachii). Good for what students type; wrong for a
+   * model's correctly spelled answer ("tibial" isn't tibialis anterior). */
+  via: 'name' | 'search';
 }
 
 /** The structures an everyday name means: the exact atlas name, else the search box's best rows for it. */
@@ -210,7 +214,7 @@ export function mentions(pack: Pack, text: string): Mention[] {
       const m = spanMatch(pack, span);
       if (!m.entries.length && !m.pins.length) continue;
       for (let k = i; k < i + len; k++) used[k] = true;
-      found.push({start: i, end: i + len, ...m, weak: len === 1 && GENERIC.has(singular(span[0]))});
+      found.push({start: i, end: i + len, ...m, weak: len === 1 && GENERIC.has(singular(span[0])), via: 'name'});
     }
   }
   // Words nothing claimed, through the search box itself: a typo it corrects onto a whole name ("supraspinatous" →
@@ -232,7 +236,7 @@ export function mentions(pack: Pack, text: string): Mention[] {
     const typo = r.rescue?.kind === 'typo' && top?.tier === 0;
     if (typo || (!r.rescue && top?.tier === 1 && !top.entry.parent && starts.length <= 2)) {
       used[i] = true;
-      found.push({start: i, end: i + 1, entries: [top.entry], pins: [], weak: false});
+      found.push({start: i, end: i + 1, entries: [top.entry], pins: [], weak: false, via: 'search'});
     }
   }
   const strong = found.filter((m) => !m.weak);
@@ -342,7 +346,7 @@ function scenePart(pack: Pack, tokens: string[], scene: AskRequest['scene']): {m
         if (STOP.has(span[0]) || STOP.has(span[len - 1]) || isFiller(span[0]) || isFiller(span[len - 1])) continue;
         const phrase = `${span.filter((w) => !isFiller(w)).map(singular).join(' ')} ${owner.phrase}`;
         const hit = pack.names.get(phrase)?.slice(0, 1) ?? partOf(pack, phrase);
-        if (hit.length && hit[0] !== owner) return {mention: {start: i, end: i + len, entries: hit, pins: [], weak: false}, owner};
+        if (hit.length && hit[0] !== owner) return {mention: {start: i, end: i + len, entries: hit, pins: [], weak: false, via: 'name'}, owner};
       }
   }
   return null;
