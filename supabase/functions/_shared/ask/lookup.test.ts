@@ -14,7 +14,7 @@ test('the lookup’s one line becomes clean English names; NONE is none', () => 
   assert.deepEqual(parseNames('<script>; ok name'), ['ok name'], 'only plain names');
 });
 
-test('the lookup asks the small model without thinking, and a failure is null', async () => {
+test('the lookup asks its model with a little thinking, and a failure is null', async () => {
   const seen: {model: string; effort: string; max: number}[] = [];
   const ok: ModelStream = async function* (req) {
     seen.push({model: req.model, effort: req.effort, max: req.maxTokens});
@@ -25,7 +25,7 @@ test('the lookup asks the small model without thinking, and a failure is null', 
   const got = await lookupWith(ok)('where is usus buntu');
   assert.deepEqual(got?.names, ['vermiform appendix']);
   assert.equal(got?.usd, 0.00005);
-  assert.deepEqual(seen, [{model: LOOKUP_MODEL, effort: 'none', max: 60}]);
+  assert.deepEqual(seen, [{model: LOOKUP_MODEL, effort: 'low', max: 1500}]);
   const broken: ModelStream = async function* () {
     throw new Error('HTTP 503');
   };
