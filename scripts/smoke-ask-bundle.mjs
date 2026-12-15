@@ -28,7 +28,7 @@ try{
  globalThis.fetch=async(url,init={})=>{
   url=String(url);calls.push(url.replace(/^https?:\/\/[^/]+/,''));
   if(url===env.ASK_PACK_URL)return new Response(packText,{headers:{'content-type':'application/json'}});
-  if(url.endsWith('/rpc/ask_config'))return Response.json({enabled:true,model:'test/model',fallbacks:[],prompt_version:'v5',max_out:4000,effort:'high',anon_per_day:15,signed_per_day:60,ip_per_day:80,daily_usd_cap:'2.00'});
+  if(url.endsWith('/rpc/ask_config'))return Response.json({enabled:true,model:'test/model',fallbacks:[],prompt_version:'v6',max_out:4000,effort:'high',anon_per_day:15,signed_per_day:60,ip_per_day:80,daily_usd_cap:'2.00'});
   if(url.endsWith('/rpc/ask_gate'))return Response.json({device:0,ip:0,minute:0,usd:0});
   if(url.endsWith('/rpc/ask_log')){calls.push(`log:${JSON.parse(init.body).p.route}`);return new Response(null,{status:204});}
   if(url.endsWith('/rpc/ask_cache_get'))return new Response('null',{headers:{'content-type':'application/json'}});

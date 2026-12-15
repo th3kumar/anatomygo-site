@@ -7,6 +7,7 @@ import {m} from 'motion/react';
 import {AlertTriangle, ArrowUp, Check, ChevronUp, Clock, Info, LogIn, MapPin, MessageCircle, Pause, Plus, RotateCw, ThumbsDown, ThumbsUp, WifiOff, X} from 'lucide-react';
 import type {AskTerm} from '../../supabase/functions/_shared/ask/contract';
 import {LIMITS} from '../../supabase/functions/_shared/ask/contract';
+import {mightBeCommand} from '../../supabase/functions/_shared/ask/commands';
 import type {Row} from './bridge';
 import {LOW_LEFT, type Seg, type Turn, type useAsk} from './use-ask';
 import {useSheet} from './sheet';
@@ -277,14 +278,26 @@ function TurnView({t, ask, last, onTerm, onPin, onChip, onQuizShow, onKeepExplor
           )}
         </div>
       )}
-      {last && (t.phase === 'done' || t.phase === 'stopped') && t.chips.length > 0 && (
-        <div className="ask-sug">
-          {t.chips.map((c) => (
-            <button key={c.label} type="button" className="ask-chip" onClick={() => onChip(c.q, 'chip')}>
-              {c.dot && <span className={`ask-dot is-${c.dot}`} aria-hidden="true" />}
-              {c.label}
+      {last && (t.phase === 'done' || t.phase === 'stopped') &&
+        t.chips
+          .filter((c) => c.deeper)
+          .map((c) => (
+            // The answer's own offer to go deeper: a full-width row, so a long question reads whole on a phone too.
+            <button key={c.label} type="button" className="ask-deeper" onClick={() => onChip(c.q, 'chip')}>
+              <span className="ask-deeper-k">Go deeper</span>
+              <span className="ask-deeper-q">{c.label}</span>
             </button>
           ))}
+      {last && (t.phase === 'done' || t.phase === 'stopped') && t.chips.some((c) => !c.deeper) && (
+        <div className="ask-sug">
+          {t.chips
+            .filter((c) => !c.deeper)
+            .map((c) => (
+              <button key={c.label} type="button" className="ask-chip" onClick={() => onChip(c.q, 'chip')}>
+                {c.dot && <span className={`ask-dot is-${c.dot}`} aria-hidden="true" />}
+                {c.label}
+              </button>
+            ))}
         </div>
       )}
       {(t.phase === 'done' && (t.route === 'llm' || t.route === 'cache') && t.paras.some((p) => p.length)) && <Vote t={t} ask={ask} />}
@@ -438,7 +451,8 @@ export function AskPanel(p: {
 
   const submit = (q = text, source = 'composer') => {
     const v = q.trim();
-    if (!v || over || paused || quota || (busy && waiting > 0)) return;
+    // Past today's questions, commands ("hide", "show only the bones") still go: they aren't questions.
+    if (!v || over || paused || (quota && !mightBeCommand(v)) || (busy && waiting > 0)) return;
     if (p.loading !== null) {
       pending.current = v;
       setText('');
@@ -558,9 +572,9 @@ export function AskPanel(p: {
           )}
           {/* Signed in: the count from 3 left. Signed out: no number, only the way to more once today's are used. */}
           {left !== null && !streaming && last?.signedIn && left <= LOW_LEFT && <p className="ask-left">{left === 0 ? 'No questions left today' : `${left} question${left === 1 ? '' : 's'} left today`}</p>}
-          {ask.needsSignIn ? (
-            // Signed out and today's questions used: no composer, only the way to more (no number is said). When the
-            // last answer already shows the sign-in card, its button is the one control.
+          {ask.needsSignIn &&
+            // Signed out and today's questions used: the way to more (no number is said). When the last answer already
+            // shows the sign-in card, its button is the one control. The composer stays, for commands.
             last?.failure?.kind !== 'signin' && (
               <div className="ask-locked">
                 <p className="ask-limit-t">Sign in to keep asking</p>
@@ -570,8 +584,7 @@ export function AskPanel(p: {
                   Sign in
                 </button>
               </div>
-            )
-          ) : (
+            )}
           <form
             className={`ask-cmp ${over ? 'is-over' : ''}`}
             onSubmit={(e) => {
@@ -594,7 +607,7 @@ export function AskPanel(p: {
                   submit();
                 }
               }}
-              placeholder={paused ? 'Ask is paused' : ask.turns.length ? 'Ask a follow-up' : p.subject ? `Ask about the ${p.subject.name.toLowerCase()}` : 'Ask a question'}
+              placeholder={paused ? 'Ask is paused' : ask.needsSignIn || quota ? 'Commands still work, like “hide”' : ask.turns.length ? 'Ask a follow-up' : p.subject ? `Ask about the ${p.subject.name.toLowerCase()}` : 'Ask a question'}
               aria-label="Ask a question"
               maxLength={LIMITS.question + 200}
               enterKeyHint="send"
@@ -609,7 +622,6 @@ export function AskPanel(p: {
               </button>
             )}
           </form>
-          )}
           {!ask.needsSignIn && text.length >= COUNT_FROM && (
             <p className={`ask-count ${over ? 'is-over' : ''}`}>
               {text.length} / {LIMITS.question}
@@ -627,7 +639,7 @@ export function AskPanel(p: {
 export function AskBox({kind, onAsk}: {kind: string; onAsk: (q: string, source: string) => void}) {
   const [text, setText] = useState('');
   const noun = /muscle/i.test(kind) ? 'muscle' : /bone/i.test(kind) ? 'bone' : 'part';
-  const chips = noun === 'muscle' ? ['What does it do?', 'Where does it insert?', 'What’s under it?'] : noun === 'bone' ? ['What is it for?', 'What attaches here?', 'What’s under it?'] : ['What does it do?', 'What’s under it?'];
+  const chips = noun === 'muscle' ? ['What does it do?', 'Origin and insertion', 'What’s under it?'] : noun === 'bone' ? ['What is it for?', 'What attaches here?', 'What’s under it?'] : ['What does it do?', 'What’s under it?'];
   const go = (q: string, source: string) => {
     const v = q.trim();
     if (!v || v.length > LIMITS.question) return;

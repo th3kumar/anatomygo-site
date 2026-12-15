@@ -262,6 +262,8 @@ export interface AskChip {
   label: string;
   q: string;
   dot: 'origin' | 'insertion' | null;
+  /** The answer's own offer to go deeper on the same topic (the model's @next line): drawn as a full-width row. */
+  deeper?: boolean;
 }
 /** One option of "Which one do you mean?": picking it asks the same question about that structure. */
 export interface AskOption {

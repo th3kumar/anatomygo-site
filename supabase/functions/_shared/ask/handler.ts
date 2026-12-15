@@ -9,8 +9,9 @@
 // No database call happens before the model starts except the cache lookup for a cacheable question, and the config,
 // which index.ts keeps in memory for a minute.
 import {AskInputError, encodeEvent, parseEvents, parseFeedback, parseRequest, refOf, type AskAction, type AskEvent, type HttpError, type Route, type StopKind} from './contract.ts';
-import {backOnTopic, chipsFor, termsIn} from './followups.ts';
+import {backOnTopic, chipsFor, termsIn, withDeeper} from './followups.ts';
 import {fastPath} from './fast.ts';
+import type {Lookup} from './lookup.ts';
 import {createPlanner} from './plan.ts';
 import {EFFORTS, type Effort, type ModelStream, type Usage} from './model.ts';
 import type {Pack} from './pack.ts';
@@ -97,12 +98,17 @@ export interface Gate {
   /** Questions answered today by this signed-in person (0 when signed out). */
   user: number;
   ip: number;
+  /** Every turn of this device in the last minute: the command burst. */
   minute: number;
+  /** The same without commands (route 'fast'): the question burst. Older databases don't send it: minute then. */
+  minute_asked?: number;
   usd: number;
 }
 /** More turns than this in a minute from one device: "One moment", ask again in BURST_WAIT seconds. */
 export const BURST = 6;
 export const BURST_WAIT = 20;
+/** Commands are free and instant, so a student clicking through "hide", "hide", "hide" isn't a burst until this many. */
+export const COMMAND_BURST = 20;
 
 export interface Deps {
   /** Exact origins allowed to call, e.g. https://anatomygo.in and the local dev server. */
@@ -124,6 +130,8 @@ export interface Deps {
   cachePut: (key: string, events: AskEvent[]) => Promise<void>;
   model: ModelStream;
   log: (row: TurnLog) => Promise<void>;
+  /** The second look (lookup.ts): English names for a question the atlas search found nothing in. Absent = no second look. */
+  lookup?: (q: string) => Promise<Lookup | null>;
   /** EdgeRuntime.waitUntil in production: finish work after the response without delaying the student. */
   waitUntil: (p: Promise<unknown>) => void;
   now?: () => number;
@@ -196,9 +204,11 @@ const sseOf = (events: AskEvent[], headers: Headers) => new Response(events.map(
 /** Flags that mean the parser removed something the model wrote. */
 /** "@reset" only when the student asked for it: the model otherwise likes to reset when it found nothing. */
 /** Answers are captions: past this many words the stream stops at the next sentence end (more when detail is asked). */
-const WORDS_MAX = 60;
-const WORDS_DETAIL = 160;
-const ASKS_DETAIL = /\b(detail|in depth|everything|elaborate|tell me more|explain fully|more about)\b/i;
+/** Safety caps only: the prompt sets the length (short for a plain fact, 60–90 words usually, more when asked). An
+ * answer that runs past the cap stops at the end of a sentence. */
+const WORDS_MAX = 170;
+const WORDS_DETAIL = 320;
+const ASKS_DETAIL = /\b(detail|detailed|in depth|deeper|everything|elaborate|tell me more|explain|describe|compare|difference|differences|differentiate|versus|vs|how does|how do|why|process|mechanism|pathway|steps|list|all the|clinical)\b/i;
 const ASKS_RESET = /\b(reset|start (over|again)|whole body|full body|zoom out|everything|from the start)\b/i;
 const REMOVED: FlagReason[] = ['bad_action', 'unknown_handle', 'too_many_actions', 'bad_citation', 'link_removed', 'markdown_removed'];
 /** Only answers to these categories are cached; everything else gets a fresh answer or a fixed reply. */
@@ -329,10 +339,13 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (cfg.prompt_version !== PROMPT_VERSION) base.flags = [...base.flags, `prompt_version_mismatch:${cfg.prompt_version}`];
   base.prompt_version = PROMPT_VERSION;
 
-  const found = retrieve(pack, input);
-  base.structures = found.evidence.structures.map((s) => s.id);
-  base.pins = found.evidence.pins.map((p) => p.id);
-  base.meta = {via: found.via, evidence: found.evidence.structures.map((s) => s.label), ...(found.absent.length ? {absent: found.absent} : {}), ...(found.side ? {side: found.side} : {})};
+  let found = retrieve(pack, input);
+  const noteEvidence = () => {
+    base.structures = found.evidence.structures.map((s) => s.id);
+    base.pins = found.evidence.pins.map((p) => p.id);
+    base.meta = {...base.meta, via: found.via, evidence: found.evidence.structures.map((s) => s.label), ...(found.absent.length ? {absent: found.absent} : {}), ...(found.side ? {side: found.side} : {})};
+  };
+  noteEvidence();
   // A gap in the atlas only when the question named nothing we have; otherwise the leftovers are ordinary words.
   if (found.absent.length) base.flags = [...base.flags, ...found.absent.slice(0, 5).map((m) => `missing:${m}`)];
 
@@ -347,7 +360,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (g.usd >= cfg.daily_usd_cap) return fixed('overbudget', {category: null});
     return limitStop(g);
   };
-  /** The daily limits and the burst limit (questions and commands alike). */
+  /** The daily limits and the question burst limit (commands have their own, above). */
   const limitStop = (g: Gate): Response | null => {
     if (!evalCall && signed && g.user >= cfg.signed_per_day) {
       log({route: 'quota', flags: [...base.flags, 'limit:signed']});
@@ -362,7 +375,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       log({route: 'quota', flags: [...base.flags, 'limit:ip']});
       return json(429, {code: 'quota', message: 'You’ve used today’s questions. They come back at midnight; the model, pins, peel and search keep working.', resetAt: nextMidnight(started)}, headers);
     }
-    if (!evalCall && g.minute >= BURST) {
+    if (!evalCall && (g.minute_asked ?? g.minute) >= BURST) {
       log({route: 'quota', flags: [...base.flags, 'burst']});
       return json(429, {code: 'busy', message: `Lots of questions in a short time. You can ask again in ${BURST_WAIT} s.`, retryAfter: BURST_WAIT}, headers);
     }
@@ -377,14 +390,18 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     signed = !!u;
   });
 
-  // Commands in question form ("quiz me", "zoom out", "put it back"): answered here, free, no model, but within the
-  // same daily limit as questions (past it, the panel asks to sign in for these too).
+  // Commands ("hide", "add organs", "zoom out", "put it back"): answered here, free, no model. They aren't questions:
+  // they don't count towards the daily limit (ask_gate counts only model and cache answers) and they still work once
+  // it is used up. Only a generous per-minute limit applies, against scripts.
   const fast = fastPath(input, found, pack);
   if (fast) {
     const g = await gate;
     signed = !!(await userP);
-    const stop = g ? limitStop(g) : null;
-    if (stop) return stop;
+    if (!g) return json(503, {code: 'unavailable', message: 'The tutor is unavailable right now. Try again in a minute.', ref}, headers);
+    if (!evalCall && g.minute >= COMMAND_BURST) {
+      log({route: 'quota', flags: [...base.flags, 'burst']});
+      return json(429, {code: 'busy', message: `Lots of commands in a short time. Try again in ${BURST_WAIT} s.`, retryAfter: BURST_WAIT}, headers);
+    }
     log({route: 'fast', category: 'anatomy', answer: fast.text, actions: fast.actions, flags: [...base.flags, `fast:${fast.kind}`]});
     return sseOf(
       [
@@ -395,6 +412,32 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       ],
       headers,
     );
+  }
+  // The second look (lookup.ts): the question named something the search didn't find, perhaps in another language or
+  // abbreviated. Its English names are searched again before the answer, so the model gets the right structures and
+  // NOT IN ATLAS lists only what the atlas really lacks.
+  let lookupUsd = 0;
+  if (found.absent.length && deps.lookup) {
+    // Past a limit, no second look either: the answer to come is the limit's.
+    const g0 = await gate;
+    signed = !!(await userP);
+    const early = verdict(g0);
+    if (early) return early;
+    const got = await deps.lookup(input.q).catch(() => null);
+    lookupUsd = got?.usd ?? 0;
+    if (!got) base.flags = [...base.flags, 'lookup:failed'];
+    else if (!got.names.length) base.flags = [...base.flags, 'lookup:none'];
+    else {
+      const again = retrieve(pack, {q: `${input.q} (${got.names.join('; ')})`, scene: input.scene, history: input.history});
+      const hit = again.via === 'question' && again.evidence.structures.length > 0;
+      // Each English name the atlas has no structure for goes under NOT IN ATLAS ("latissimus dorsi"), even when another
+      // was found, so the answer never talks as if the missing one were on screen.
+      const lacking = got.names.filter((n) => retrieve(pack, {q: n, scene: {...input.scene, selected: [], pin: null}, history: []}).via !== 'question');
+      found = hit ? {...again, intent: null, absent: lacking} : {...found, absent: got.names};
+      base.flags = [...base.flags, hit ? 'lookup:found' : 'lookup:absent'];
+      base.meta = {...base.meta, lookup: got.names, lookup_ms: got.ms};
+      noteEvidence();
+    }
   }
   const key = found.intent ? `${PROMPT_VERSION}|${found.intent}` : null;
   if (key) {
@@ -445,6 +488,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       const flags: string[] = [];
       let answer = '';
       let chose = false;
+      let deeper: string | null = null;
       const shown: Record<string, unknown> = {};
       let trimmed = false;
       let trimPending = false;
@@ -513,6 +557,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
             const e: AskEvent = {event: 'choose', data: {options: it.options.map((o) => ({label: o.label, ids: o.parts, system: o.system}))}};
             replay.push(e);
             send(e);
+          } else if (it.kind === 'next') {
+            deeper ??= it.q;
           } else if (it.kind === 'cite') {
             cited.add(it.pin);
             const e: AskEvent = {event: 'cite', data: {p: it.p, pin: it.pin, mesh: it.mesh, label: it.label}};
@@ -567,7 +613,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         const terms = termsIn(pack, answer, found.evidence, actions);
         const followups: AskEvent[] = [];
         if (terms.length) followups.push({event: 'terms', data: {terms}});
-        const chips = chipsFor(found.evidence, actions, terms);
+        const chips = withDeeper(deeper as string | null, chipsFor(found.evidence, actions, terms));
         if (chips.length) followups.push({event: 'suggest', data: {chips}});
         if (terms.length) shown.terms = terms.map((t) => t.label);
         if (chips.length) shown.chips = chips.map((c) => c.label);
@@ -598,7 +644,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         tokens_in: usage?.in ?? null,
         tokens_cached: usage?.cached ?? null,
         tokens_out: usage?.out ?? null,
-        usd: usage?.usd ?? null,
+        usd: usage?.usd != null || lookupUsd ? (usage?.usd ?? 0) + lookupUsd : null,
         ttft_ms: ttft,
         error: closed && route === 'llm' ? 'client_closed' : error && providerStatus ? `${error}:${providerStatus}` : error,
         meta: {...base.meta, ...shown},

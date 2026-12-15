@@ -37,7 +37,22 @@ export interface Row {
   link?: {label: string; run: () => void};
 }
 
-const SYSTEM_WORDS: Record<string, string> = {skeletal: 'bones', muscular: 'muscles', arterial: 'arteries', venous: 'veins', nervous: 'nerves', integumentary: 'skin', connective: 'ligaments', cardiac: 'heart'};
+const SYSTEM_WORDS: Record<string, string> = {skeletal: 'bones', muscular: 'muscles', arterial: 'arteries', venous: 'veins', nervous: 'nerves', integumentary: 'skin', connective: 'ligaments', cardiac: 'heart', respiratory: 'lungs and airways', digestive: 'digestive organs', urinary: 'urinary organs', reproductive: 'reproductive organs', endocrine: 'glands', lymphatic: 'lymphatics', sensory: 'eyes and ears'};
+const ORGANS: SystemId[] = ['cardiac', 'respiratory', 'digestive', 'urinary', 'reproductive', 'endocrine', 'lymphatic', 'sensory'];
+/** The systems as words, the organs as one word when they are all there: "muscles", "organs", "nerves and arteries". */
+const systemWords = (systems: SystemId[]) => {
+  const all = ORGANS.every((s) => systems.includes(s));
+  const words = [...(all ? ['organs'] : []), ...systems.filter((s) => !(all && ORGANS.includes(s))).map((s) => SYSTEM_WORDS[s] ?? s)];
+  return words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+};
+/** What switching to `systems` does, said the short way: "Hid the muscles", "Added the organs", "Showing only bones". */
+export const systemsRow = (before: SystemId[], systems: SystemId[]) => {
+  const added = systems.filter((s) => !before.includes(s));
+  const removed = before.filter((s) => !systems.includes(s));
+  if (systems.length > 3 && removed.length && !added.length) return `Hid the ${systemWords(removed)}`;
+  if (before.length && added.length && !removed.length) return `Added the ${systemWords(added)}`;
+  return `Showing only ${systemWords(systems)}`;
+};
 /** "Insertion: lateral lip of …" → "Insertion"; a landmark keeps its name. */
 const pinName = (label: string) => label.split(':')[0].trim();
 /** "Deltoid (right)" → "Right deltoid": the panel's way of naming a structure. */
@@ -84,10 +99,12 @@ export async function runAction(v: Viewer, a: AskAction, pinLabels: Map<string, 
     case 'ghost':
       v.ghost(a.on);
       return [{key, tone: 'ok', text: a.on ? 'Neighbours kept faint for context' : 'Neighbours hidden'}];
-    case 'only':
+    case 'only': {
+      const before = v.scene().visible;
       v.only(a.systems);
       await moved();
-      return [{key, tone: 'ok', text: `Showing only ${a.systems.map((s) => SYSTEM_WORDS[s] ?? s).join(', ')}`}];
+      return [{key, tone: 'ok', text: systemsRow(before, a.systems)}];
+    }
     case 'peel': {
       const name = nameOf(a.ids, a.label);
       v.peel(a.ids);

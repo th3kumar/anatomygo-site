@@ -97,10 +97,10 @@ test('the fixed prefix is the same on every request and names every action the p
   const b = buildMessages({q: 'femur', scene: none, history: []}, retrieve(pack, {q: 'femur', scene: none, history: []}));
   assert.equal(a[0].content, b[0].content);
   assert.equal(a[0].content, SYSTEM);
-  for (const verb of ['@cat', '@show', '@isolate', '@only', '@ghost', '@peel', '@pins', '@orbit', '@reset']) assert.ok(SYSTEM.includes(verb), verb);
+  for (const verb of ['@cat', '@show', '@isolate', '@only', '@ghost', '@peel', '@pins', '@orbit', '@reset', '@next']) assert.ok(SYSTEM.includes(verb), verb);
   assert.match(PROMPT_VERSION, /^v\d+$/);
-  // Roughly the size the cost model assumed (~1,400 tokens ≈ 5,600 characters).
-  assert.ok(SYSTEM.length < 8000, `${SYSTEM.length} characters`);
+  // v6 (16 Dec) grew to ~2,700 tokens with answer lengths, @next and app help: about $0.002 more per Sonnet answer.
+  assert.ok(SYSTEM.length < 12000, `${SYSTEM.length} characters`);
 });
 
 test('evidence and scene use the handles; a structure without pins says so', () => {

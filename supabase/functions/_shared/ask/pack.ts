@@ -6,7 +6,7 @@
 // isn't already published.
 //
 // buildPack() runs in Node at deploy (scripts/build-ask-pack.mjs); loadPack() runs in the function and in the tests.
-import type {Atlas} from '../../../../app/anatomy.ts';
+import {fixAtlas, type Atlas} from '../../../../app/anatomy.ts';
 import {searchIndex, type Entry, type SearchIndex} from '../../../../app/search/atlas-index.ts';
 import {nameWords, words} from '../../../../app/search/text.ts';
 import type {SystemId} from './contract.ts';
@@ -42,7 +42,8 @@ const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').t
 export const PIN_TEXT_MAX = 320;
 const shorten = (s: string) => (s.length <= PIN_TEXT_MAX ? s : s.slice(0, s.lastIndexOf(' ', PIN_TEXT_MAX - 1)) + '…');
 
-export function buildPack(atlas: Atlas, rows: PinRows, built = new Date().toISOString()): PackFile {
+export function buildPack(raw: Atlas, rows: PinRows, built = new Date().toISOString()): PackFile {
+  const atlas = fixAtlas(raw);
   const index = searchIndex(atlas);
   const ids: string[] = [];
   const at = new Map<string, number>();

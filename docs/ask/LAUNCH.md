@@ -83,6 +83,17 @@ where id = 1;
 there), and at 'medium' it mostly skips thinking, so 'high' is the setting; adaptive thinking still decides how much.
 Measured 14 Dec: 2–9 s per answer, $0.002–0.012 each. max_out covers the thinking too, so keep it at 4000 or more.
 
+Since 16 Dec (migration 202612160001, prompt v6): answers sized to the question (one or two sentences for a plain
+fact, 60–90 words usually, up to 180 when asked to explain), a "Go deeper" follow-up after each answer (the model's
+`@next` line), greetings and app help answered, a second look for parts named in another language or abbreviated
+(lookup.ts, Haiku, about a second, only when the search finds nothing), and commands ("hide", "add organs", "show only
+the bones", "hide the others") answered without the model, outside the daily limit. Limits 30 a day signed out, 60
+signed in:
+
+```sql
+update ask_private.config set prompt_version = 'v6', anon_per_day = 30, signed_per_day = 60 where id = 1;
+```
+
 ## 6. Try it yourself on the live site
 
 Open https://anatomygo.in/?ask=1 (only your tab sees Ask). Ask two or three questions, try a card's Ask box, peel,

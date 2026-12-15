@@ -15,6 +15,7 @@ import {handle, type AskConfig, type Gate, type TurnLog} from './handler.ts';
 import type {AskEvent} from './contract.ts';
 import {bedrock, inOrder, openRouter, teamoRouter, type ModelStream} from './model.ts';
 import {loadPack, type Pack, type PackFile} from './pack.ts';
+import {lookupWith} from './lookup.ts';
 
 // The two runtime globals we use, declared here so this file type-checks without Deno's type package.
 declare const Deno: {env: {get(name: string): string | undefined}; serve(handler: (req: Request) => Response | Promise<Response>): unknown};
@@ -135,9 +136,10 @@ Deno.serve((req) =>
     evalToken,
     config,
     pack,
+    lookup: lookupWith(model),
     gate: async (device, ip, user) => {
       const g = await rpc<Gate>('ask_gate', {p_device: device, p_ip: ip, p_user: user});
-      return {device: Number(g.device), user: Number(g.user ?? 0), ip: Number(g.ip), minute: Number(g.minute ?? 0), usd: Number(g.usd)};
+      return {device: Number(g.device), user: Number(g.user ?? 0), ip: Number(g.ip), minute: Number(g.minute ?? 0), minute_asked: g.minute_asked == null ? undefined : Number(g.minute_asked), usd: Number(g.usd)};
     },
     userOf,
     events: (rows) => rpc<void>('ask_events', {p: rows}),

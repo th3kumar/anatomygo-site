@@ -179,3 +179,16 @@ test('handles written in sentences become names; "(S1)" after a name is dropped'
   assert.equal(text('@cat anatomy\nThe muscle S1, here, is strong.\n'), 'The muscle right supraspinatus, here, is strong.');
   assert.equal(text('@cat anatomy\nThe supraspinatus (S1) lifts.\n'), 'The supraspinatus lifts.');
 });
+
+test('@next: one go-deeper question, cleaned, not an action and not text', () => {
+  const p = createParser(evidence);
+  const items = [...p.push('@cat anatomy\n@show S1\nIt lifts the arm. [P1]\n@next How does it work with the **deltoid** [S1]\n@next A second one is ignored?\n'), ...p.end()];
+  const next = items.filter((i) => i.kind === 'next');
+  assert.deepEqual(next, [{kind: 'next', q: 'How does it work with the deltoid?'}]);
+  assert.ok(!items.some((i) => i.kind === 'text' && /How does it/.test(i.delta)));
+  assert.equal(items.filter((i) => i.kind === 'action').length, 1);
+  const short = createParser(evidence);
+  assert.ok([...short.push('@cat anatomy\nWords.\n@next Why?\n'), ...short.end()].some((i) => i.kind === 'flag' && i.reason === 'bad_action'));
+  const roots = createParser(evidence);
+  assert.deepEqual([...roots.push('@cat anatomy\nWords.\n@next Which muscles do the L5 and S1 roots supply?\n'), ...roots.end()].filter((i) => i.kind === 'next'), [{kind: 'next', q: 'Which muscles do the L5 and S1 roots supply?'}]);
+});

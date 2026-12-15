@@ -32,7 +32,7 @@ const turnsFile=opt('--turns',`${dataDir}/dev-turns.jsonl`);
 const dir=mkdtempSync(join(tmpdir(),'ask-dev-'));
 let m;
 try{
- await build({stdin:{contents:`export {handle} from './handler.ts';export {loadPack} from './pack.ts';export {openRouter} from './model.ts';export {retrieve} from './retrieve.ts';export {PROMPT_VERSION} from './prompt.ts';`,
+ await build({stdin:{contents:`export {handle} from './handler.ts';export {loadPack} from './pack.ts';export {openRouter} from './model.ts';export {retrieve} from './retrieve.ts';export {lookupWith} from './lookup.ts';export {PROMPT_VERSION} from './prompt.ts';`,
   resolveDir:`${root}supabase/functions/_shared/ask`,loader:'ts'},outfile:join(dir,'m.mjs'),bundle:true,platform:'node',format:'esm',logLevel:'warning'});
  m=await import(pathToFileURL(join(dir,'m.mjs')).href);
 }finally{rmSync(dir,{recursive:true,force:true});}
@@ -69,16 +69,18 @@ const scripted=async function*(req){
 const turns=[],cache=new Map(),lastScene=new Map();
 let nextTurn=null;
 const deps={turnId:()=>{const id=crypto.randomUUID();if(nextTurn){lastScene.set(id,nextTurn);nextTurn=null;}return id;},origins:['http://127.0.0.1:3016','http://localhost:3016'],hashSecret:'d'.repeat(32),evalToken:'',
- config:async()=>({enabled:true,model:fake?'fake/scripted':model,fallbacks:[],prompt_version:m.PROMPT_VERSION,max_out:400,anon_per_day:limit,signed_per_day:signedLimit,ip_per_day:10000,daily_usd_cap:1}),
+ config:async()=>({enabled:true,model:fake?'fake/scripted':model,fallbacks:[],prompt_version:m.PROMPT_VERSION,max_out:fake||!/sonnet/.test(model)?400:4000,effort:/sonnet/.test(model)?'high':'none',anon_per_day:limit,signed_per_day:signedLimit,ip_per_day:10000,daily_usd_cap:1}),
  userOf:async token=>token==='dev-user'?'dev-account-0001':null,
  events:async rows=>{await appendFile(`${dataDir}/dev-events.jsonl`,rows.map(r=>JSON.stringify(r)).join('\n')+'\n');console.log(`         events ${rows.map(r=>r.kind+(r.ms!=null?`(${Math.round(r.ms/1000)}s)`:'')).join(' ')}`);},
  feedback:async row=>{await appendFile(`${dataDir}/dev-feedback.jsonl`,JSON.stringify({at:new Date().toISOString(),...row})+'\n');console.log(`         feedback ${row.kind} ${row.rating??''} ${JSON.stringify(row.text??'')}`);},
  pack:async()=>pack,
  gate:async(device,ip,user)=>{const now=Date.now(),day=Math.floor(now/86_400_000)*86_400_000,mine=turns.filter(t=>t.device===device);
-  return {device:mine.filter(t=>t.answered&&!t.signed&&t.at>=day).length,user:user?turns.filter(t=>t.user===user&&t.answered&&t.at>=day).length:0,ip:0,minute:mine.filter(t=>now-t.at<60_000).length,usd:0};},
+  return {device:mine.filter(t=>t.answered&&!t.signed&&t.at>=day).length,user:user?turns.filter(t=>t.user===user&&t.answered&&t.at>=day).length:0,ip:0,minute:mine.filter(t=>now-t.at<60_000).length,minute_asked:mine.filter(t=>now-t.at<60_000&&!t.fast).length,usd:0};},
  cacheGet:async k=>cache.get(k)??null,cachePut:async(k,v)=>{cache.set(k,v);},
  model:fake?scripted:m.openRouter({apiKey:key}),
- log:async r=>{appendFile(turnsFile,JSON.stringify({at:new Date().toISOString(),...r,device:undefined,ip:undefined,scene:lastScene.get(r.id)})+'\n').catch(()=>{});lastScene.delete(r.id);turns.push({device:r.device,user:r.user_key,signed:r.signed,at:Date.now(),answered:r.route==='llm'||r.route==='cache'});
+ // The second look (a small model names a part asked about in another language): real answers only.
+ lookup:fake?undefined:m.lookupWith(m.openRouter({apiKey:key})),
+ log:async r=>{appendFile(turnsFile,JSON.stringify({at:new Date().toISOString(),...r,device:undefined,ip:undefined,scene:lastScene.get(r.id)})+'\n').catch(()=>{});lastScene.delete(r.id);turns.push({device:r.device,user:r.user_key,signed:r.signed,at:Date.now(),answered:r.route==='llm'||r.route==='cache',fast:r.route==='fast'});
   console.log(`${new Date().toISOString().slice(11,19)} ${r.route.padEnd(5)} ${r.signed?'signed ':''} ${String(r.total_ms).padStart(5)} ms ${r.usd!=null?`$${r.usd.toFixed(5)} `:''}${JSON.stringify(r.question).slice(0,70)}${r.flags.length?`  flags: ${r.flags.join(',')}`:''}`);},
  waitUntil:p=>{p.catch(e=>console.error(e));}};
 

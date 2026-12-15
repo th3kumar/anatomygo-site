@@ -55,6 +55,11 @@ select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32))->>'de
 select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32),repeat('e',32))->>'user')::int=1,'a signed-in person is counted by user_key');
 select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32))->>'user')::int=0,'no user, no user count');
 select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32))->>'minute')::int=3,'the minute count includes every turn');
+select public.ask_log(jsonb_build_object('id','00000000-0000-0000-0000-0000000000a4','device',repeat('a',32),'ip',repeat('b',32),'route','fast',
+ 'category','anatomy','question','hide','total_ms',1));
+select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32))->>'minute')::int=4,'commands count in the minute for the command burst');
+select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32))->>'minute_asked')::int=3,'but not in the question burst');
+select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32))->>'device')::int=1,'nor in the daily limit');
 select pg_temp.assert_true((public.ask_gate(repeat('a',32),repeat('b',32))->>'usd')::numeric=0.0003,'a retried log is not charged twice');
 select pg_temp.assert_true((public.ask_gate(repeat('c',32),repeat('d',32))->>'device')::int=0,'other devices start at zero');
 select pg_temp.assert_denied($q$select public.ask_log(jsonb_build_object('id',gen_random_uuid(),'device','not-a-hash','ip',repeat('b',32),'route','llm','question','x','total_ms',1))$q$,'check constraint');
