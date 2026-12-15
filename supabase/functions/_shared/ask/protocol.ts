@@ -77,6 +77,8 @@ export type Item =
   | {kind: 'cite'; p: number; pin: string; mesh: string; label: string}
   /** "Which one do you mean?": the structures to choose from (2–4). */
   | {kind: 'choose'; options: EvidenceStructure[]}
+  /** The model's offer to go deeper ("@next How does the rotator cuff keep the shoulder stable?"): a follow-up chip. */
+  | {kind: 'next'; q: string}
   | {kind: 'flag'; reason: FlagReason; detail: string};
 
 const SYSTEM_ALIASES: Record<string, SystemId> = {
@@ -87,6 +89,8 @@ const KIND_ALIASES: Record<string, PinKind> = {origins: 'origin', insertions: 'i
 const LINK = /^(?:https?:\/\/|www\.)|:\/\/|\.(?:com|org|net|in|io)(?:\/|$)/i;
 const DOSE = /\b\d+(?:\.\d+)?\s?(?:mg|mcg|µg|ml|iu|tablets?|capsules?|puffs?)\b/i;
 const CITE = /(\[P\d{1,2}\])/;
+/** The longest go-deeper question kept (it is a chip under the answer). */
+export const NEXT_MAX = 140;
 
 /** A streaming parser for one answer. Call push() with each chunk of model output and end() once at the end; both
  * return the items completed so far, in order. */
@@ -104,6 +108,7 @@ export function createParser(evidence: Evidence) {
   let cited = false;
   let joinSpace = false; // a prose line continued on the next line needs a space between them
   let doseFlagged = false;
+  let sawNext = false;
   let out: Item[] = [];
 
   const flag = (reason: FlagReason, detail: string) => out.push({kind: 'flag', reason, detail: detail.slice(0, 80)});
@@ -158,6 +163,18 @@ export function createParser(evidence: Evidence) {
       return;
     }
     assumeCategory();
+    if (verb === 'next') {
+      // Not an action: a question the student can tap to go deeper. One per answer, plain words, no handles.
+      const q = args
+        .join(' ')
+        .replace(/\[[SP]\d{1,2}\]|[@*_`#<>]/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (sawNext || q.length < 12 || q.length > NEXT_MAX) return flag('bad_action', line);
+      sawNext = true;
+      out.push({kind: 'next', q: /[?.!]$/.test(q) ? q : `${q}?`});
+      return;
+    }
     sawContent = true;
     closeParagraph();
     if (actions >= LIMITS.actionsPerAnswer) return flag('too_many_actions', line);

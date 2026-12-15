@@ -21,6 +21,11 @@ export const SYSTEMS: {id:SystemId;name:string;color:string;description:string}[
 const FIRST_IN_PANEL:SystemId[]=['muscular','skeletal','arterial','venous'];
 export const PANEL_ORDER:SystemId[]=[...FIRST_IN_PANEL,...SYSTEMS.map(s=>s.id).filter(id=>!FIRST_IN_PANEL.includes(id))];
 export interface Part {id:string;name:string;conceptId:string;system:SystemId;chunk:number;positions:number;normals:number;indices:number;vertexCount:number;indexCount:number;bounds:[number[],number[]]}
+/** Parts BodyParts3D's system map files under the wrong system: levator scapulae and subscapularis are muscles (they
+ * were drawn white and hidden with the skeleton), the wrist's flexor retinaculum is a ligament. Fixed when the atlas
+ * loads, not in models/atlas.json: that file's digest keys the model stream and every visitor's download cache. */
+export const SYSTEM_FIXES:Record<string,SystemId>={FJ1532:'muscular',FJ1532M:'muscular',FJ1504:'muscular',FJ1504M:'muscular',FJ1471:'connective',FJ1471M:'connective'};
+export const fixAtlas=<T extends {parts:{id:string;system:SystemId}[]}>(atlas:T):T=>({...atlas,parts:atlas.parts.map(p=>SYSTEM_FIXES[p.id]&&SYSTEM_FIXES[p.id]!==p.system?{...p,system:SYSTEM_FIXES[p.id]}:p)});
 export interface Concept {id:string;name:string;elements:string[]}
 export interface Atlas {version:string;sex?:'male';source?:string;scope?:string;parts:Part[];concepts:Concept[];chunks:{url:string;bytes:number;gzip?:string;gzipBytes?:number}[];triangles:number}
 export type View = 'three-quarter'|'front'|'back'|'side';

@@ -92,7 +92,8 @@ export function chipsFor(evidence: Evidence, actions: AskAction[], terms: AskTer
     if (main.system === 'muscular') {
       const ins = opened(actions, evidence, 'insertion');
       const org = opened(actions, evidence, 'origin');
-      if (!ins && pinsOf('insertion')) chips.push({label: 'Where does it insert?', q: 'where does it insert?', dot: null});
+      // Students ask for both together ("Insertion and origin" was typed more than any other question).
+      if (!ins && !org && (pinsOf('insertion') || pinsOf('origin'))) chips.push({label: 'Origin and insertion', q: 'where are its origin and insertion?', dot: null});
       else if (ins && !org && pinsOf('origin')) chips.push({label: 'Show the origin too', q: 'show the origin too', dot: 'origin'});
       else if (org && !ins && pinsOf('insertion')) chips.push({label: 'Show the insertion too', q: 'show the insertion too', dot: 'insertion'});
     } else if (main.system === 'skeletal') chips.push({label: 'What attaches here?', q: 'which muscles attach to it?', dot: null});
@@ -102,13 +103,19 @@ export function chipsFor(evidence: Evidence, actions: AskAction[], terms: AskTer
   return chips.slice(-3);
 }
 
+/** The answer's own go-deeper question first (the model's @next line), then at most two of the usual chips. */
+export function withDeeper(deeper: string | null, chips: AskChip[]): AskChip[] {
+  if (!deeper) return chips;
+  return [{label: deeper, q: deeper, dot: null, deeper: true}, ...chips.filter((c) => c.q.toLowerCase() !== deeper.toLowerCase()).slice(0, 2)];
+}
+
 /** Chips for an off-topic question while a structure is on screen: bring the student back to it. */
 export function backOnTopic(evidence: Evidence): AskChip[] {
   const s = evidence.structures[0];
   if (!s) return [];
   const name = s.label.replace(/ \((left|right)\)$/, '');
   const chips: AskChip[] = [{label: `What does ${name.toLowerCase()} do?`, q: `what does the ${name.toLowerCase()} do?`, dot: null}];
-  if (s.system === 'muscular' && evidence.pins.some((p) => p.kind === 'insertion')) chips.push({label: 'Where does it insert?', q: 'where does it insert?', dot: null});
+  if (s.system === 'muscular' && evidence.pins.some((p) => p.kind === 'insertion' || p.kind === 'origin')) chips.push({label: 'Origin and insertion', q: 'where are its origin and insertion?', dot: null});
   if (QUIZ_ENABLED) chips.push({label: 'Quiz me', q: 'quiz me', dot: null});
   return chips;
 }

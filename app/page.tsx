@@ -35,7 +35,7 @@ import LightPad from './light-pad';
 import {DEFAULT_LIGHT,isDefaultLight,type Light} from './lighting';
 import {setAppearance,useAppearance} from './theme';
 import {loadDone,loadHidden,loadProgress,loadStage,reportPreviousLoad} from './boot-trail';
-import {DEFAULT_VISIBLE,PANEL_ORDER,SYSTEMS,EXPLANATIONS,explanation,kindOf,type Atlas,type Concept,type SceneState,type SystemId,type View} from './anatomy';
+import {DEFAULT_VISIBLE,PANEL_ORDER,SYSTEMS,EXPLANATIONS,explanation,fixAtlas,kindOf,type Atlas,type Concept,type SceneState,type SystemId,type View} from './anatomy';
 import {Arrive,BackButton,FocusPill,GlassButton,Hint,ThemeButton,ViewPill,Wordmark,type FocusToggle} from './chrome';
 import {StructureCard,type CardFacts,type CardMode,type CardTab} from './structure-card';
 import {SystemsBody,presetOf,presetSystems,type Preset} from './systems-panel';
@@ -87,7 +87,7 @@ export default function Home(){
  // This time the scalpel is up: when it was picked up, peels, and single clicks on a part (people expecting one click to peel).
  const scalpelRun=useRef({at:0,peels:0,singles:0}),peelsSent=useRef(0);
  const [atlas,setAtlas]=useState<Atlas|null>(null),[state,setState]=useState(initial),[progress,setProgress]=useState(0),[error,setError]=useState(''),[panel,setPanel]=useState<'layers'|'search'|null>(null),[details,setDetails]=useState(false),[about,setAbout]=useState(false),[query,setQuery]=useState(''),[chosen,setChosen]=useState<Concept|null>(null);
- useEffect(()=>{const abort=new AbortController();setProgress(0);setError('');setAtlas(null);setChosen(null);setDetails(false);setState({...initial,visible:DEFAULT_VISIBLE});preloadStream();fetch('/models/atlas.json',{signal:abort.signal}).then(r=>{if(!r.ok)throw new Error('The anatomy catalogue could not be loaded.');return r.json();}).then(data=>{loadStage('catalogue');setAtlas(data as Atlas);}).catch(e=>{if(e.name!=='AbortError'){setError(e.message);track('atlas_download_failed',{stage:'catalogue'});}});return()=>abort.abort();},[]);
+ useEffect(()=>{const abort=new AbortController();setProgress(0);setError('');setAtlas(null);setChosen(null);setDetails(false);setState({...initial,visible:DEFAULT_VISIBLE});preloadStream();fetch('/models/atlas.json',{signal:abort.signal}).then(r=>{if(!r.ok)throw new Error('The anatomy catalogue could not be loaded.');return r.json();}).then(data=>{loadStage('catalogue');setAtlas(fixAtlas(data as Atlas));}).catch(e=>{if(e.name!=='AbortError'){setError(e.message);track('atlas_download_failed',{stage:'catalogue'});}});return()=>abort.abort();},[]);
  // Loading, measured: time while the page is visible, a load interrupted by leaving the page, and a restart after a load that never finished.
  const load=useRef({start:performance.now(),hidden:0,hiddenAt:0,progress:0,interrupted:false});
  // Taps made before the whole model is in, and what became of them (scene.tsx LoadingTap); capped per visit.

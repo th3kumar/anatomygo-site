@@ -44,6 +44,11 @@
 .ask-lnk{margin-left:auto;border:0;background:none;padding:2px 0;font:600 12px var(--font);color:var(--accent-text);cursor:pointer;white-space:nowrap}
 .ask-unsent .ask-lnk{margin-left:0}
 .ask-sug{display:flex;flex-wrap:wrap;gap:8px}
+.ask-deeper{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--accent-line);background:var(--accent-fill);cursor:pointer;text-align:left}
+.ask-deeper:hover{border-color:var(--accent-text)}
+.ask-deeper:focus-visible{outline:2px solid var(--focus-line);outline-offset:2px}
+.ask-deeper-k{font:600 11px var(--font);letter-spacing:.04em;text-transform:uppercase;color:var(--accent-text)}
+.ask-deeper-q{font:500 14px/1.4 var(--font);color:var(--text)}
 .ask-panel.is-phone .ask-sug{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 85%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent)}
 .ask-chip{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:999px;background:var(--fill);border:1px solid var(--hair-3);color:var(--text);font:500 13px var(--font);white-space:nowrap;cursor:pointer;flex:none}
 .ask-chip:hover{background:var(--fill-hover);border-color:var(--accent-line)}

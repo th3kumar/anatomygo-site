@@ -4,6 +4,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {AskChip, AskEvent, AskOption, AskSource, AskTerm, ClientEvent, EventKind, StopKind} from '../../supabase/functions/_shared/ask/contract';
 import {LIMITS} from '../../supabase/functions/_shared/ask/contract';
+import {mightBeCommand} from '../../supabase/functions/_shared/ask/commands';
 import {track} from '../analytics';
 import {actionQueue, plainName, type Row, type Viewer} from './bridge';
 import {askStream, CLIENT, devSignedIn, deviceId, FAIL_PREVIEW, ping, sendEvents, sendFeedback, type Failure} from './client';
@@ -165,9 +166,10 @@ export function useAsk(viewer: Viewer, enabled: boolean, token: () => string | n
     async (raw: string, source: string, existing?: number) => {
       const q = raw.trim();
       if (!q || q.length > LIMITS.question) return;
-      // Today's questions are used: say so straight away, without sending anything.
+      // Today's questions are used: say so straight away, without sending anything. Commands ("hide", "add organs")
+      // aren't questions and still work, so they go to the function, which answers them or says the same.
       const al = allowanceRef.current;
-      if (al.left === 0) {
+      if (al.left === 0 && !mightBeCommand(q)) {
         const id = existing ?? nextId.current++;
         const failure: Failure = al.signedIn ? {kind: 'quota', resetAt: new Date(Math.floor(Date.now() / 86_400_000 + 1) * 86_400_000).toISOString()} : {kind: 'signin'};
         const stopped: Turn = {id, q, phase: 'failed', paras: [], released: true, rows: [], chips: [], terms: [], options: null, stop: null, failure, quiz: null, slow: false, left: 0, route: null, turnId: null, signedIn: al.signedIn, vote: null};

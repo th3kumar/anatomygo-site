@@ -389,15 +389,16 @@ test('an @reset the student didn’t ask for is dropped and flagged', async () =
 });
 
 test('a long answer stops at a sentence end past the word cap, keeping that sentence’s citations', async () => {
-  const long = Array.from({length: 12}, (_, i) => `Sentence ${i} has exactly seven words here.`).join(' ');
+  // The prompt sets the length (v6: 60–90 words usually); the cap is only a safety net at 170 words, 320 for detail.
+  const long = Array.from({length: 30}, (_, i) => `Sentence ${i} has exactly seven words here.`).join(' ');
   const {d, rows, settle} = deps({script: [`@cat anatomy\n@isolate S1\n${long} [P1] More words after that.\n`]});
   const es = await events(await handle(post('What does the supraspinatus do?'), d));
   const words = text(es).trim().split(/\s+/).length;
-  assert.ok(words >= 60 && words <= 67, `${words} words`);
+  assert.ok(words >= 170 && words <= 177, `${words} words`);
   await settle();
   assert.ok(rows[0].flags.includes('trimmed'));
   const detail = deps({script: [`@cat anatomy\n${long}\n`]});
-  assert.ok(text(await events(await handle(post('explain the supraspinatus in detail'), detail.d))).split(/\s+/).length > 80);
+  assert.ok(text(await events(await handle(post('explain the supraspinatus in detail'), detail.d))).split(/\s+/).length > 200);
 });
 
 
@@ -464,13 +465,21 @@ test('usage events and feedback are stored through the function, checked and has
 });
 
 
-test('past the limit, commands ask to sign in too; ping tells the panel what is left before it asks', async () => {
+test('past the limit, commands still work (questions ask to sign in); ping tells the panel what is left', async () => {
   const used = deps({gateValue: {device: 3, user: 0, ip: 0, minute: 0, usd: 0}});
-  for (const q of ['quiz me on the supraspinatus', 'zoom out']) {
-    const r = await handle(post(q), used.d);
-    assert.equal(r.status, 429, q);
-    assert.equal((await r.json()).code, 'signin');
+  for (const q of ['quiz me on the supraspinatus', 'zoom out', 'hide the muscles']) {
+    const es = await events(await handle(post(q), used.d));
+    assert.equal(es[0].event === 'meta' && es[0].data.route, 'fast', q);
+    assert.ok(es[0].event === 'meta' && es[0].data.left === 0, 'nothing used, nothing left');
   }
+  const question = await handle(post('what does the supraspinatus do?'), used.d);
+  assert.equal(question.status, 429);
+  assert.equal((await question.json()).code, 'signin');
+  // Commands have their own, larger per-minute limit.
+  const busy = await handle(post('zoom out'), deps({gateValue: {device: 0, user: 0, ip: 0, minute: 20, usd: 0}}).d);
+  assert.equal(busy.status, 429);
+  assert.equal((await busy.json()).code, 'busy');
+  assert.equal((await events(await handle(post('zoom out'), deps({gateValue: {device: 0, user: 0, ip: 0, minute: 8, usd: 0}}).d)))[0].event, 'meta');
   const fresh = deps({gateValue: {device: 1, user: 0, ip: 0, minute: 0, usd: 0}});
   const quiz = await events(await handle(post('quiz me on the supraspinatus'), fresh.d));
   assert.ok(quiz[0].event === 'meta' && quiz[0].data.left === 2, 'a command counts like a question would not: left stays');
@@ -541,4 +550,62 @@ test('the daily spend cap turns the ping off, so the UI hides until midnight', a
   resetPause();
   const capped = deps({gateValue: {device: 0, user: 0, ip: 0, minute: 0, usd: 2}});
   assert.equal((await (await handle(new Request('https://x/ask/ping?device=device-1234', {headers: {origin: SITE}}), capped.d)).json()).on, false);
+});
+
+// ---------------------------------------------------------------- v6 (16 Dec): go deeper, the second look
+
+test('the answer’s @next line becomes a "Go deeper" chip first, never text', async () => {
+  const {d, rows, settle} = deps({script: ['@cat anatomy\n@isolate S1\nSupraspinatus starts lifting the arm. [P1]\n@next How do the rotator cuff muscles keep the shoulder stable?\n']});
+  const es = await events(await handle(post('What does the supraspinatus do?'), d));
+  assert.doesNotMatch(text(es), /@next|rotator cuff muscles keep/);
+  const sug = es.find((e) => e.event === 'suggest');
+  assert.ok(sug && sug.event === 'suggest');
+  assert.deepEqual(sug.data.chips[0], {label: 'How do the rotator cuff muscles keep the shoulder stable?', q: 'How do the rotator cuff muscles keep the shoulder stable?', dot: null, deeper: true});
+  assert.ok(sug.data.chips.length <= 3);
+  await settle();
+  assert.ok(!rows[0].flags.includes('bad_action'));
+});
+
+test('second look: a part named in another language is found before the answer (no "not in the model")', async () => {
+  const asked: string[] = [];
+  const {d, rows, calls, settle} = deps({
+    lookup: async (q) => {
+      asked.push(q);
+      return {names: ['vermiform appendix'], usd: 0.0001, ms: 900};
+    },
+  });
+  await events(await handle(post('where is usus buntu'), d));
+  assert.deepEqual(asked, ['where is usus buntu']);
+  const user = calls[0].req.messages[1].content;
+  assert.match(user, /^S1 Appendix · digestive/m);
+  assert.doesNotMatch(user, /NOT IN ATLAS/);
+  await settle();
+  assert.ok(rows[0].flags.includes('lookup:found'));
+  assert.deepEqual(rows[0].meta.lookup, ['vermiform appendix']);
+  assert.ok(Math.abs((rows[0].usd ?? 0) - 0.0003) < 1e-9, 'the lookup’s cost is in the turn’s');
+});
+
+test('second look: a part the atlas really lacks is named in English under NOT IN ATLAS', async () => {
+  const {d, rows, calls, settle} = deps({lookup: async () => ({names: ['latissimus dorsi'], usd: null, ms: 800})});
+  await events(await handle(post('Dorsal ancho'), d));
+  assert.match(calls[0].req.messages[1].content, /^NOT IN ATLAS: latissimus dorsi$/m);
+  await settle();
+  assert.ok(rows[0].flags.includes('lookup:absent'));
+});
+
+test('second look: only on a miss, and a failed lookup changes nothing', async () => {
+  let n = 0;
+  const {d} = deps({
+    lookup: async () => {
+      n++;
+      return null;
+    },
+  });
+  await events(await handle(post('What does the supraspinatus do?'), d));
+  assert.equal(n, 0, 'the search found it: no second look');
+  const failed = deps({lookup: async () => null});
+  await events(await handle(post('where is usus buntu'), failed.d));
+  await failed.settle();
+  assert.ok(failed.rows[0].flags.includes('lookup:failed'));
+  assert.match(failed.calls[0].req.messages[1].content, /NOT IN ATLAS: usus buntu/);
 });
