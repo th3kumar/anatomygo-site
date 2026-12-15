@@ -1,13 +1,16 @@
 // The second look. The atlas search reads English names, typos and abbreviations, but not "usus buntu" (Indonesian
 // for the appendix), "сечовий міхур" (Ukrainian, the bladder), "Dorsal ancho" (Spanish, latissimus dorsi) or
-// "Rectus abdom". When a question names something the search found nothing for, a small fast model says, in English,
+// "Rectus abdom". When a question names something the search found nothing for, a model says, in English,
 // which structures it names; the handler searches again with those names before the answer is written, so the tutor
 // never says "the 3D model doesn't show it" about a part it has. About a second and a fraction of a cent, only on a miss.
 import type {ChatMessage, ModelStream} from './model.ts';
 
-/** Fast and cheap; thinking off. The same providers as the answers, in the same order. */
-export const LOOKUP_MODEL = 'anthropic/claude-haiku-5.5';
-const LOOKUP_TIMEOUT = 5000;
+/** The same providers as the answers, in the same order. Sonnet with a little thinking, not Haiku: on 16 Dec Haiku
+ * read "usus buntu" (Indonesian, the appendix) as nothing, the cecum or the large intestine, while Sonnet at 'low' named
+ * the appendix 15 times out of 15, in about a second, for about $0.001. */
+export const LOOKUP_MODEL = 'anthropic/claude-sonnet-5.5';
+export const LOOKUP_EFFORT = 'low';
+const LOOKUP_TIMEOUT = 6000;
 const MAX_NAMES = 4;
 /** Words that mean the model wrote a sentence, not a name ("the question asks about…", "bursitis commonly affects…"). */
 const SENTENCE = /\b(the question|asks?|means?|reply|commonly|affects|berarti|is|are|so|which|that|there)\b/;
@@ -19,8 +22,10 @@ For a joint or region, give its bones. For a bone landmark, groove or process, g
 Examples:
 сердце → heart
 paru-paru → lung
-usus besar → large intestine
+hati → liver
+ginjal → kidney
 riñón → kidney
+bazo → spleen
 omóplato → scapula
 glut max → gluteus maximus
 sternocleido → sternocleidomastoid
@@ -63,7 +68,7 @@ export function lookupWith(model: ModelStream, now: () => number = Date.now) {
     let text = '';
     let usd: number | null = null;
     try {
-      for await (const c of model({model: LOOKUP_MODEL, fallbacks: [], messages, maxTokens: 60, effort: 'none'}, abort.signal)) {
+      for await (const c of model({model: LOOKUP_MODEL, fallbacks: [], messages, maxTokens: 1500, effort: LOOKUP_EFFORT}, abort.signal)) {
         if (c.text) text += c.text;
         if (c.usage?.usd != null) usd = c.usage.usd;
       }
