@@ -180,6 +180,26 @@ test('handles written in sentences become names; "(S1)" after a name is dropped'
   assert.equal(text('@cat anatomy\nThe supraspinatus (S1) lifts.\n'), 'The supraspinatus lifts.');
 });
 
+test('sacral nerve roots stay as written, whatever handles the evidence has', () => {
+  const text = (s: string, chunk = 4) => of(run(`@cat anatomy\n${s}\n`, chunk), 'text').map((t) => t.delta).join('');
+  for (const s of [
+    'Los dos están inervados por el nervio ciático (raíces L5, S1 y S2).',
+    'The long head is supplied by the tibial part of the sciatic nerve (L5, S1, S2).',
+    'The nerve to piriformis (S1, S2) supplies it.',
+    'The superior gluteal nerve (L4 to S1) supplies it.',
+    'The pudendal nerve (S2 to S4) controls these muscles.',
+    'Erection depends on parasympathetic fibres from S2 to S4.',
+    'It comes from the S1 and S2 nerve roots.',
+    'Fibres leave the sacral cord at S2, S3 and S4.',
+    'The ankle jerk tests the nerve root S1.',
+    'The nerve is the obturator internus nerve (L5 to S2).',
+  ])
+    for (const chunk of [1, 4, 500]) assert.equal(text(s, chunk), s);
+  // Handles in plain sentences are still replaced.
+  assert.equal(text('Here S2 sits behind S3.'), 'Here right scapula sits behind right deltoid.');
+  assert.equal(text('S1 and S2 move together.'), 'right supraspinatus and right scapula move together.');
+});
+
 test('@next: one go-deeper question, cleaned, not an action and not text', () => {
   const p = createParser(evidence);
   const items = [...p.push('@cat anatomy\n@show S1\nIt lifts the arm. [P1]\n@next How does it work with the **deltoid** [S1]\n@next A second one is ignored?\n'), ...p.end()];

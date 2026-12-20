@@ -209,7 +209,7 @@ const sseOf = (events: AskEvent[], headers: Headers) => new Response(events.map(
 const WORDS_MAX = 170;
 const WORDS_DETAIL = 320;
 const ASKS_DETAIL = /\b(detail|detailed|in depth|deeper|everything|elaborate|tell me more|explain|describe|compare|difference|differences|differentiate|versus|vs|how does|how do|why|process|mechanism|pathway|steps|list|all the|clinical)\b/i;
-const ASKS_RESET = /\b(reset|start (over|again)|whole body|full body|zoom out|everything|from the start)\b/i;
+const ASKS_RESET = /\b(reset|start (over|again)|whole body|full body|zoom out|everything|from the start|all back|back to (the )?(model|start|normal|beginning))\b/i;
 const REMOVED: FlagReason[] = ['bad_action', 'unknown_handle', 'too_many_actions', 'bad_citation', 'link_removed', 'markdown_removed'];
 /** Only answers to these categories are cached; everything else gets a fresh answer or a fixed reply. */
 const CACHEABLE: Category[] = ['anatomy', 'physiology', 'study'];
@@ -417,7 +417,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // abbreviated. Its English names are searched again before the answer, so the model gets the right structures and
   // NOT IN ATLAS lists only what the atlas really lacks.
   let lookupUsd = 0;
-  if (found.absent.length && deps.lookup) {
+  if ((found.absent.length || found.unsure.length) && deps.lookup) {
     // Past a limit, no second look either: the answer to come is the limit's.
     const g0 = await gate;
     signed = !!(await userP);
@@ -428,12 +428,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (!got) base.flags = [...base.flags, 'lookup:failed'];
     else if (!got.names.length) base.flags = [...base.flags, 'lookup:none'];
     else {
-      const again = retrieve(pack, {q: `${input.q} (${got.names.join('; ')})`, scene: input.scene, history: input.history});
+      const again = retrieve(pack, {q: `${input.q} (${got.names.join('; ')})`, scene: input.scene, history: input.history, keepScene: found.unsure.length > 0});
       const hit = again.via === 'question' && again.evidence.structures.length > 0;
       // Each English name the atlas has no structure for goes under NOT IN ATLAS ("latissimus dorsi"), even when another
       // was found, so the answer never talks as if the missing one were on screen.
       const lacking = got.names.filter((n) => retrieve(pack, {q: n, scene: {...input.scene, selected: [], pin: null}, history: []}).via !== 'question');
-      found = hit ? {...again, intent: null, absent: lacking} : {...found, absent: got.names};
+      // A name the part on screen already answers to ("psoas muscle" for psoas major) isn't missing.
+      const labels = found.evidence.structures.map((s) => s.label.toLowerCase());
+      const unseen = got.names.filter((n) => !labels.some((l) => n.split(' ').every((w) => w === 'muscle' || w === 'bone' || l.includes(w))));
+      found = hit ? {...again, intent: null, absent: lacking} : {...found, absent: unseen};
       base.flags = [...base.flags, hit ? 'lookup:found' : 'lookup:absent'];
       base.meta = {...base.meta, lookup: got.names, lookup_ms: got.ms};
       noteEvidence();

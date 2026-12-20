@@ -48,6 +48,13 @@ const GROUPS: Record<string, string[]> = {
   intestine: ['small intestine', 'large intestine'],
   gut: ['small intestine', 'large intestine'],
   bowel: ['small intestine', 'large intestine'],
+  // Whole organs the atlas holds only as their parts, and "disc" for what it spells "disk".
+  penis: ['corpus cavernosum of penis', 'corpus spongiosum of penis', 'glans penis'],
+  disc: ['intervertebral disk'],
+  'intervertebral disc': ['intervertebral disk'],
+  'spinal disc': ['intervertebral disk'],
+  'slipped disc': ['intervertebral disk'],
+  'herniated disc': ['intervertebral disk'],
   'shoulder muscle': ['deltoid', 'supraspinatus', 'infraspinatus', 'teres minor'],
   'arm muscle': ['biceps brachii', 'brachialis', 'coracobrachialis', 'triceps brachii'],
   'chest muscle': ['pectoralis major', 'pectoralis minor', 'serratus anterior'],
@@ -62,8 +69,18 @@ const GROUPS: Record<string, string[]> = {
   'ankle joint': ['tibia', 'fibula', 'talus'],
   'wrist joint': ['radius', 'scaphoid', 'lunate'],
 };
+const ORDINAL = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth'];
+const SPINE: Record<string, [string, number]> = {c: ['cervical', 7], t: ['thoracic', 12], l: ['lumbar', 5]};
+/** "L4-L5 disc", "disc at L4/5" → the atlas name, which counts a disk by the vertebra above it. */
+function diskName(whole: string, region: string, n: string): string {
+  const [name, last] = SPINE[region];
+  if (region === 'c' && n === '2') return 'intervertebral disk of axis';
+  return ORDINAL[+n] && +n <= last && !(region === 'c' && +n < 3) ? `intervertebral disk of ${ORDINAL[+n]} ${name} vertebra` : whole;
+}
 /** Abbreviations and nicknames, written out before matching (questionWords), so every step sees the full name. */
-const PHRASES: [RegExp, string][] = [
+const PHRASES: [RegExp, string | typeof diskName][] = [
+  [/\b([ctl])(\d{1,2})(?: [ctls]?\d{1,2})? dis[ck]s?\b/g, diskName],
+  [/\bdis[ck]s? (?:at |between |of )?([ctl])(\d{1,2})(?: (?:and )?[ctls]?\d{1,2})?\b/g, diskName],
   [/\basis\b/g, 'anterior superior iliac spine'],
   [/\baiis\b/g, 'anterior inferior iliac spine'],
   [/\bpsis\b/g, 'posterior superior iliac spine'],
@@ -86,7 +103,7 @@ const EXPAND: Record<string, string> = {med: 'medius', max: 'maximus', min: 'min
 /** Question words with the short forms expanded; the same positions as clean(text). */
 export function questionWords(text: string): string[] {
   let joined = clean(text);
-  for (const [re, to] of PHRASES) joined = joined.replace(re, to);
+  for (const [re, to] of PHRASES) joined = joined.replace(re, to as string);
   const t = joined.split(' ').filter(Boolean);
   return t.map((w, i) => {
     if (SHORT[w] && QUALIFIER.has(t[i + 1] ?? '')) return SHORT[w];
@@ -136,9 +153,19 @@ export interface Retrieval {
   /** The missing names worth telling the model about (NOT IN ATLAS): all of them when nothing was found, else only
    * those the student asked to see or find ("show me libia" with the biceps open), never ordinary words ("pump"). */
   absent: string[];
+  /** Names nothing matched while the evidence came from the scene or the last question ("Palmer's longus" with the
+   * supinator selected): worth a second look (lookup.ts) before answering about what is on screen instead. */
+  unsure: string[];
   /** The student asked for the other side (the side now in EVIDENCE) or for both sides. */
   side: Side | 'both' | null;
 }
+
+/** Words of an ordinary follow-up about the part on screen ("clinicals", "relations", "fibre direction"): not a name. */
+const FOLLOW_UP = new Set(
+  `clinical clinicals relation relations direction directions fibre fibres fiber fibers leverage palpable palpate surface surfaces latin greek english word term terms
+ joint joints ligament ligaments tendon tendons injury injuries damage pain picture pictures image colour color colours colors size shape length layers test tests
+ fact facts summary notes table course branches branch nearby neighbours neighbors opposite same different right-side better easy detail description aspects train training exercise exercises excersise stretch strain embryology development meaning called`.split(/\s+/),
+);
 
 interface Mention {
   start: number;
@@ -217,6 +244,19 @@ export function mentions(pack: Pack, text: string): Mention[] {
       found.push({start: i, end: i + len, ...m, weak: len === 1 && GENERIC.has(singular(span[0])), via: 'name'});
     }
   }
+  // A whole name with a letter or two wrong ("gliteus medius", "flexor digitarium superficialis"): taken only when the
+  // search box corrects it onto exactly one atlas name, every word of it. Short questions only: each try is a search.
+  const free = (k: number) => !used[k] && !STOP.has(t[k]) && !isFiller(t[k]) && t[k] !== 'left' && t[k] !== 'right';
+  if (t.length <= 14)
+    for (let len = Math.min(MAX_SPAN, t.length); len >= 2; len--)
+      for (let i = 0; i + len <= t.length; i++) {
+        if (!Array.from({length: len}, (_, k) => i + k).every(free)) continue;
+        const r = match(pack.index, t.slice(i, i + len).join(' '));
+        const top = r.hits[0];
+        if (r.rescue?.kind !== 'typo' || top?.tier !== 0 || top.entry.words.length !== len) continue;
+        for (let k = i; k < i + len; k++) used[k] = true;
+        found.push({start: i, end: i + len, entries: [top.entry], pins: [], weak: false, via: 'search'});
+      }
   // Words nothing claimed, through the search box itself: a typo it corrects onto a whole name ("supraspinatous" →
   // supraspinatus), or a word that starts at most two whole names ("biceps" → biceps brachii, then biceps femoris;
   // the first is the one students mean). "lattisimus" stays unknown: the atlas has no latissimus dorsi.
@@ -387,12 +427,16 @@ function sceneSide(pack: Pack, scene: AskRequest['scene']): Side {
   return 'right';
 }
 
-export function retrieve(pack: Pack, req: Pick<AskRequest, 'q' | 'scene' | 'history'>): Retrieval {
+/** `keepScene`: what is on screen joins the structures the question names (after a second look: "questo è il piccolo
+ * pettorale?" is about the selected muscle as much as the one it names). */
+export function retrieve(pack: Pack, req: Pick<AskRequest, 'q' | 'scene' | 'history'> & {keepScene?: boolean}): Retrieval {
   const tokens = questionWords(req.q);
   const typed = tokens.find((w): w is Side => w === 'left' || w === 'right');
   let found = mentions(pack, req.q);
   const part = scenePart(pack, tokens, req.scene);
-  if (part && !found.some((m) => !m.weak && m.entries.some((e) => e.phrase.endsWith(part.mention.entries[0].phrase)))) {
+  // A fuller name around the word wins: "brachiocephalic trunk" with the trunk of another artery selected.
+  const within = part && found.some((m) => !m.weak && m.start <= part.mention.start && m.end >= part.mention.end && m.end - m.start > part.mention.end - part.mention.start && m.entries.length);
+  if (part && !within && !found.some((m) => !m.weak && m.entries.some((e) => e.phrase.endsWith(part.mention.entries[0].phrase)))) {
     found = [...found.filter((m) => !m.weak && (m.end <= part.mention.start || m.start >= part.mention.end)), part.mention].sort((a, b) => a.start - b.start);
   }
   let picks = picksFrom(pack, found);
@@ -410,6 +454,7 @@ export function retrieve(pack: Pack, req: Pick<AskRequest, 'q' | 'scene' | 'hist
       picks = keep;
     }
   }
+  if (req.keepScene && via === 'question' && !pointsAtScene) for (const p of scenePicks(pack, req.scene).slice(0, Math.max(0, LIMITS.structures - picks.length))) addPick(picks, p.entry, p.named);
   // The last question fills in only a follow-up ("and its nerve?"): a question that names something the atlas lacks
   // ("meniscus", "latissimus") is about that, not about the last structure.
   const namesNothingWeHave = tokens.some((w, i) => w.length >= 4 && !STOP.has(w) && !isFiller(w) && !found.some((m) => i >= m.start && i < m.end) && !INTENT_WORDS.has(w) && !(singular(w) in KIND_WORD));
@@ -516,7 +561,9 @@ export function retrieve(pack: Pack, req: Pick<AskRequest, 'q' | 'scene' | 'hist
   flush();
   // Sent to the model as NOT IN ATLAS: everything when the question found nothing, else only what was asked for.
   const absent = via === 'none' ? missing : via === 'question' ? [] : sought;
-  return {evidence: withHandles(structures, pins), via, intent: intentOf(q, tokens, found, picks, via, structures), names: picks.map((p) => p.entry.name), missing, absent, side: both ? 'both' : flip ? last : null};
+  // Not for "how far does it stretch": "it" is already settled.
+  const unsure = (via === 'scene' || via === 'history') && !pointsAtScene ? missing.filter((m) => m.split(' ').some((w) => w.length >= 4 && !FOLLOW_UP.has(w))) : [];
+  return {evidence: withHandles(structures, pins), via, intent: intentOf(q, tokens, found, picks, via, structures), names: picks.map((p) => p.entry.name), missing, absent, unsure, side: both ? 'both' : flip ? last : null};
 }
 
 /** A cache key, only for the plainest questions: one structure named in the question itself and nothing else but the
