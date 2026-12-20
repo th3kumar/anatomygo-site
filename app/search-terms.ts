@@ -46,6 +46,12 @@ const ALIASES:Record<string,string[]>={kneecap:['patella'],collarbone:['clavicle
  'middle trap':['transverse part of trapezius'],'middle traps':['transverse part of trapezius'],'middle trapezius':['transverse part of trapezius'],
  'triceps surae':['gastrocnemius','soleus'],quadriceps:['rectus femoris','vastus'],quadricep:['rectus femoris','vastus'],
  'quadriceps femoris':['rectus femoris','vastus'],vasti:['vastus'],scm:['sternocleidomastoid'],'sternocleidomastoid scm':['sternocleidomastoid'],
+ // Asked of the tutor in Dec 2026, which said the atlas lacks them; it has them under another name.
+ 'profunda femoris':['deep femoral artery'],'profunda femoris artery':['deep femoral artery'],'deep artery of thigh':['deep femoral artery'],
+ 'profunda femoris vein':['deep femoral vein'],'profunda brachii':['deep brachial artery'],'profunda brachii artery':['deep brachial artery'],
+ cerebrum:['cerebral hemisphere'],psoas:['psoas major'],'psoas muscle':['psoas major'],'brachiocephalic trunk':['brachiocephalic artery'],'truncus brachiocephalicus':['brachiocephalic artery'],
+ 'innominate artery':['brachiocephalic artery'],'gran dentato':['serratus anterior'],'serrato anterior':['serratus anterior'],
+ 'bicep femoral':['biceps femoris'],'biceps femoral':['biceps femoris'],
  isquiotibiales:['biceps femoris','semitendinosus','semimembranosus']};
 /** What an everyday query means in atlas names, or nothing. "Adam's apple" and "Shin-bone" match too. */
 export function aliasesFor(query:string){return ALIASES[words(query).join(' ')]??[];}

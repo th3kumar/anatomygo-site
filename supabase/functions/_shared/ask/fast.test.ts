@@ -103,6 +103,13 @@ test('back to everything: "show everything", "show all", "unhide", "show it agai
   for (const q of ['unhide', 'unhide it', 'show it again']) assert.equal(fast(q, {...body, peeled: ['FJ1506']})?.actions[0].type, 'restore', q);
 });
 
+test('"put it all back" and "ok back to model" bring the whole body back', () => {
+  for (const q of ['put it all back', 'Put all back', 'bring it all back', 'put everything back', 'put back everything', 'Ok back to model', 'go back to the model', 'back to normal', 'now put it all back please']) {
+    const f = fast(q, {...none, selected: ['FJ1468'], peeled: ['FJ1506']});
+    assert.deepEqual([f?.kind, f?.actions], ['view', [{type: 'reset'}]], q);
+  }
+});
+
 test('not commands: questions, regions inside a system, and things the app can’t do go to the model', () => {
   for (const q of [
     'Remove all muscles except the back ones',

@@ -593,6 +593,20 @@ test('second look: a part the atlas really lacks is named in English under NOT I
   assert.ok(rows[0].flags.includes('lookup:absent'));
 });
 
+test('second look: a misspelled name with another part selected is looked up, not answered about the selected part', async () => {
+  const scene = {visible: [], selected: ['FJ1468'], isolate: false, peeled: [], pin: null};
+  const hit = deps({lookup: async () => ({names: ['palmaris longus'], usd: null, ms: 800})});
+  await events(await handle(post("Palmer's longus", {origin: SITE}, scene), hit.d));
+  assert.match(hit.calls[0].req.messages[1].content, /^S1 Palmaris longus/m);
+  assert.match(hit.calls[0].req.messages[1].content, /^S2 Clavicular part of deltoid/m, 'the selected part stays in evidence, after the one named');
+  assert.match(hit.calls[0].req.messages[1].content, /^SCENE: .*S2 selected/m);
+  // Nothing named after all: the part on screen stays, and nothing is called missing.
+  const none = deps({lookup: async () => ({names: [], usd: null, ms: 800})});
+  await events(await handle(post('embryonic whatsit', {origin: SITE}, scene), none.d));
+  assert.match(none.calls[0].req.messages[1].content, /^S1 Clavicular part of deltoid/m);
+  assert.doesNotMatch(none.calls[0].req.messages[1].content, /NOT IN ATLAS/);
+});
+
 test('second look: only on a miss, and a failed lookup changes nothing', async () => {
   let n = 0;
   const {d} = deps({

@@ -102,6 +102,46 @@ test('names the atlas lacks are reported, never guessed', () => {
   }
 });
 
+test('a whole name with letters wrong is found, with another part selected', () => {
+  const scene = {visible: [], selected: ['FJ1468'], isolate: false, peeled: [], pin: null};
+  for (const [q, name] of [
+    ['Gliteus medius', 'gluteus medius'],
+    ['Flexor digitorium superficialis', 'flexor digitorum superficialis'],
+    ['origin of gliteus medius', 'gluteus medius'],
+  ] as const) {
+    const r = retrieve(pack, {q, scene, history: []});
+    assert.deepEqual([r.via, r.names], ['question', [name]], q);
+  }
+  // Half of a name the atlas lacks is still never taken for something else.
+  assert.deepEqual(retrieve(pack, {q: 'quadratus lumborum', scene, history: []}).unsure, ['quadratus lumborum']);
+});
+
+test('a name nothing matched, with a part selected, asks for a second look; ordinary follow-ups do not', () => {
+  const scene = {visible: [], selected: ['FJ1468'], isolate: false, peeled: [], pin: null};
+  const unsure = (q: string) => retrieve(pack, {q, scene, history: []}).unsure;
+  for (const q of ["Palmer's longus", 'Flexor digitarium superficialis -', 'Latissimus dorsi', 'the cruciate ligaments']) assert.ok(unsure(q).length, q);
+  for (const q of ['Location', 'Parts', 'why?', 'Clinicals', 'fiber direction', 'Blood supply and relations', 'Origin and insertion', 'Joint', 'Ligaments', 'IN LATIN NAME', 'What does it do?', 'how far does it stretch', 'deltoid']) assert.deepEqual(unsure(q), [], q);
+});
+
+test('parts the atlas has under another name', () => {
+  const first = (q: string) => ask(q).names;
+  assert.deepEqual(first('where does profunda femoris come from'), ['deep femoral artery']);
+  assert.deepEqual(first('profunda femoris vein'), ['deep femoral vein']);
+  assert.deepEqual(first('Y EL BICEP FEMORAL/'), ['biceps femoris']);
+  assert.deepEqual(first('cerebrum'), ['cerebral hemisphere']);
+  assert.deepEqual(first('truncus brachiocephalicus'), ['brachiocephalic artery']);
+  assert.deepEqual(first('L4-L5 disc bulge'), ['intervertebral disk of fourth lumbar vertebra']);
+  assert.deepEqual(first('disc at L5/S1'), ['intervertebral disk of fifth lumbar vertebra']);
+  assert.deepEqual(first('where is the penis').slice(0, 3), ['corpus cavernosum of penis', 'corpus spongiosum of penis', 'glans penis']);
+  assert.deepEqual(first('funzione gran dentato'), ['serratus anterior']);
+});
+
+test('a full name beats a part of what is selected that shares one word of it', () => {
+  const trunk = pack.index.entries.find((e) => e.name.toLowerCase() === 'trunk of thoraco-acromial artery')!;
+  const r = retrieve(pack, {q: 'brachiocephalic trunk', scene: {visible: [], selected: [trunk.elements[0]], isolate: false, peeled: [], pin: null}, history: []});
+  assert.equal(r.names[0], 'brachiocephalic artery');
+});
+
 test('missing names keep their phrase', () => {
   assert.deepEqual(ask('where is the axillary nerve').missing, ['axillary nerve']);
   assert.deepEqual(ask('where is the brachial plexus').missing, ['brachial plexus']);

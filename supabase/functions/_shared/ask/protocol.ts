@@ -89,6 +89,26 @@ const KIND_ALIASES: Record<string, PinKind> = {origins: 'origin', insertions: 'i
 const LINK = /^(?:https?:\/\/|www\.)|:\/\/|\.(?:com|org|net|in|io)(?:\/|$)/i;
 const DOSE = /\b\d+(?:\.\d+)?\s?(?:mg|mcg|µg|ml|iu|tablets?|capsules?|puffs?)\b/i;
 const CITE = /(\[P\d{1,2}\])/;
+// "S1" is also a sacral nerve root ("the tibial nerve (L5, S1, S2)"). Until 20 Dec 2026 every one after the first was
+// taken for a handle, so students read "L5, biceps brachii, femoral vein". A bare S1–S5 in a sentence is a root, and
+// stays as written, when no such handle was given, next to another level, in a range, right after a word for one
+// ("root", "nerve", "reflex"), or after "from"/"of"/"at" in a sentence about nerves.
+const JOINS = String.raw`(?:to|and|or|through|y|e|o|a|al|hasta|und|oder|bis|et|ou|à|au|i|do|и|до)`;
+const LEVEL_BEFORE = new RegExp(String.raw`(?<![\p{L}\p{N}])[CTLS]\d{1,2}[\s,;/&–—-]*(?:${JOINS}\s+)?$`, 'u');
+const RANGE_AFTER = /^\s*(?:to|through|hasta|al?|bis|à|до|[–—-])\s+\(?S[1-5](?!\d)/u;
+const ROOTS_AFTER = new RegExp(String.raw`^(?:[\s,/&–—-]*(?:${JOINS}\s+)?S\d)*\s*(?:(?:spinal|sacral|nerve)\s+)?(?:nerves?|roots?|levels?|segments?|dermatomes?|myotomes?|foramina|foramen|vertebrae?)(?![\p{L}])`, 'iu');
+/** The end of what has streamed in, from an "S1" with fewer than four words after it: held until they arrive, as what
+ * follows can settle what it means ("S2 to S4", "S1 and S2 nerve roots"). */
+const MAYBE_ROOT = /(?:^|\s)\(?S[1-5][^\w\s]*(?:\s+\S+){0,3}\s*$/;
+const ROOT_WORD = /(?:roots?|levels?|segments?|spinal|sacral|vertebrae?|dermatomes?|myotomes?|nerves?|reflex|jerk|foramen|foramina|nervios?|nerv[oi]|nerfs?|ra[ií](?:z|ces)|radic[ei])[\s(]*$/iu;
+const FROM = /(?:^|\s)(?:from|of|at|de|da|von|aus)\s+$/iu;
+const NERVES = /nerv|nerf|root|fib(?:re|er)|plexus|spinal|reflex|sympath/iu;
+function isNerveRoot(n: number, known: boolean, before: string, after: string): boolean {
+  if (n < 1 || n > 5) return false;
+  if (!known) return true;
+  const sentence = before.slice(Math.max(0, ...['. ', '? ', '! '].map((e) => before.lastIndexOf(e) + 1)));
+  return LEVEL_BEFORE.test(before) || RANGE_AFTER.test(after) || ROOTS_AFTER.test(after) || ROOT_WORD.test(before) || (FROM.test(before) && NERVES.test(sentence));
+}
 /** The longest go-deeper question kept (it is a chip under the answer). */
 export const NEXT_MAX = 140;
 
@@ -262,7 +282,8 @@ export function createParser(evidence: Evidence) {
     };
     if (joinSpace) space();
     joinSpace = false;
-    for (const token of segment.split(/(\s+)/)) {
+    const tokens = segment.split(/(\s+)/);
+    for (const [at, token] of tokens.entries()) {
       if (!token) continue;
       if (/^\s+$/.test(token)) {
         space();
@@ -284,6 +305,11 @@ export function createParser(evidence: Evidence) {
         }
         if (LINK.test(part)) {
           flag('link_removed', part);
+          continue;
+        }
+        const root = part.match(/^\(?S(\d{1,2})[.,;:!?)]*$/);
+        if (root && isNerveRoot(+root[1], S.has(`S${root[1]}`), paraText + text, tokens.slice(at + 1).join(''))) {
+          text += part;
           continue;
         }
         // A handle written as a word ("The sternocostal part, S2, joins…"): the structure's name instead; a bare pin
@@ -360,7 +386,10 @@ export function createParser(evidence: Evidence) {
         buf = '';
         return;
       }
-      const cut = buf.lastIndexOf(' ');
+      let cut = buf.lastIndexOf(' ');
+      if (cut < 0) return;
+      const held = buf.slice(0, cut + 1).search(MAYBE_ROOT);
+      if (held >= 0) cut = held - (buf[held] === ' ' ? 0 : 1);
       if (cut < 0) return;
       prose(buf.slice(0, cut + 1));
       buf = buf.slice(cut + 1);

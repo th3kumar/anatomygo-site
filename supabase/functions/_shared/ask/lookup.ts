@@ -12,7 +12,7 @@ const MAX_NAMES = 4;
 /** Words that mean the model wrote a sentence, not a name ("the question asks about…", "bursitis commonly affects…"). */
 const SENTENCE = /\b(the question|asks?|means?|reply|commonly|affects|berarti|is|are|so|which|that|there)\b/;
 
-export const LOOKUP_SYSTEM = `You translate the body part a student's anatomy question asks about into its standard English anatomical name. The question may be in any language, spelling, abbreviation or Latin.
+export const LOOKUP_SYSTEM = `You translate the body part a student's anatomy question asks about into its standard English anatomical name. The question may be in any language, misspelled, abbreviated or in Latin: work out the structure it most likely means.
 Reply with names only, on one line, separated by semicolons: the structure the question itself names, usually one name, at most ${MAX_NAMES}. Never add related, nearby or example structures, and never write a sentence.
 For a joint or region, give its bones. For a bone landmark, groove or process, give the bone it is on. If the question names no body structure (a greeting, a disease, a process, a molecule, "it" or "this"), reply NONE.
 
@@ -20,10 +20,14 @@ Examples:
 сердце → heart
 paru-paru → lung
 usus besar → large intestine
+usus buntu → appendix
 riñón → kidney
 omóplato → scapula
 glut max → gluteus maximus
 sternocleido → sternocleidomastoid
+brakeoradialus → brachioradialis
+flexer carpy ulnarus → flexor carpi ulnaris
+arteria subclavea sinistre → left subclavian artery
 rodilla → femur; tibia; patella
 sulcus nervi radialis → humerus
 rotator cuff → supraspinatus; infraspinatus; teres minor; subscapularis

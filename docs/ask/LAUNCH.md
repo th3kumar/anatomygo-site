@@ -94,6 +94,16 @@ signed in:
 update ask_private.config set prompt_version = 'v6', anon_per_day = 30, signed_per_day = 60 where id = 1;
 ```
 
+Since 20 Dec 15:45 UTC the model is Claude Haiku 5.5 with low thinking, to make the OpenRouter credit last (about
+$0.0005 an answer against $0.012, first words in about 5 s either way). Keep effort at 'low': with 'none' it answered
+Croatian and Italian questions in English and described the selected part instead of the one named; 'high' was slower
+with no clear gain (44 logged questions replayed at each setting):
+
+```sql
+update ask_private.config set model = 'anthropic/claude-haiku-5.5', effort = 'low', updated_at = now() where id = 1;
+-- back to Sonnet: set model = 'anthropic/claude-sonnet-5.5', effort = 'high'
+```
+
 ## 6. Try it yourself on the live site
 
 Open https://anatomygo.in/?ask=1 (only your tab sees Ask). Ask two or three questions, try a card's Ask box, peel,

@@ -52,6 +52,14 @@
     {"q": "lats origin", "via": "none", "missing": ["lat"]},
     {"q": "where is the brachial plexus", "via": "none", "missing": ["brachial", "plexus"]},
     {"q": "what does the sciatic nerve supply", "via": "none", "missing": ["sciatic"]},
-    {"q": "what is the acl", "via": "none", "missing": ["acl"]}
+    {"q": "what is the acl", "via": "none", "missing": ["acl"]},
+    {"q": "Gliteus medius", "scene": {"selected": ["FJ1468"]}, "first": "gluteus medius", "via": "question"},
+    {"q": "L4-L5 disc bulge", "first": "intervertebral disk of fourth lumbar vertebra"},
+    {"q": "where does profunda femoris come from", "first": "deep femoral artery"},
+    {"q": "cerebrum", "scene": {"selected": ["FJ1468"]}, "first": "cerebral hemisphere"},
+    {"q": "where is penis", "structures": ["corpus cavernosum of penis", "corpus spongiosum of penis", "glans penis"]},
+    {"q": "Y EL BICEP FEMORAL/", "first": "biceps femoris"},
+    {"q": "truncus brachiocephalicus", "first": "brachiocephalic artery"},
+    {"q": "how far does it stretch", "scene": {"selected": ["FJ1468"]}, "first": "clavicular part of deltoid", "via": "scene"}
   ]
 }
