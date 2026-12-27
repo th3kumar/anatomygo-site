@@ -88,7 +88,7 @@ export function fastPath(req: Pick<AskRequest, 'q' | 'scene'>, found: Retrieval,
       return {kind: 'peel', actions: [{type: 'peel', ids: fresh, label}], text: `Peeled ${what} away. Say “put it back” to undo, or ask “what’s under it?”`};
     }
   }
-  if (QUIZ.test(q.split(/\s+/).slice(0, 4).join(' '))) {
+  if (QUIZ.test(q)) {
     if (!QUIZ_ENABLED) return {kind: 'quiz', actions: [], text: 'Quizzes are coming soon. For now, ask about any part and it’s shown on the model.'};
     const wantMuscle = /\bmuscles?\b/i.test(q);
     const pool = found.evidence.structures.filter((s) => s.parts.length <= 150);

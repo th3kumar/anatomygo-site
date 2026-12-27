@@ -119,7 +119,7 @@ test('a whole name with letters wrong is found, with another part selected', () 
 test('a name nothing matched, with a part selected, asks for a second look; ordinary follow-ups do not', () => {
   const scene = {visible: [], selected: ['FJ1468'], isolate: false, peeled: [], pin: null};
   const unsure = (q: string) => retrieve(pack, {q, scene, history: []}).unsure;
-  for (const q of ["Palmer's longus", 'Flexor digitarium superficialis -', 'Latissimus dorsi', 'the cruciate ligaments']) assert.ok(unsure(q).length, q);
+  for (const q of ["Palmer's longus", 'Flexor digitarium superficialis -', 'Latissimus dorsi', 'the cruciate ligaments', '背阔肌']) assert.ok(unsure(q).length, q);
   for (const q of ['Location', 'Parts', 'why?', 'Clinicals', 'fiber direction', 'Blood supply and relations', 'Origin and insertion', 'Joint', 'Ligaments', 'IN LATIN NAME', 'What does it do?', 'how far does it stretch', 'deltoid']) assert.deepEqual(unsure(q), [], q);
 });
 

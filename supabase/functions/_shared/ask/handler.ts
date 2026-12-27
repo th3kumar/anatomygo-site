@@ -8,8 +8,9 @@
 //   → after the answer: log, and cache a clean answer.
 // No database call happens before the model starts except the cache lookup for a cacheable question, and the config,
 // which index.ts keeps in memory for a minute.
-import {AskInputError, encodeEvent, parseEvents, parseFeedback, parseRequest, refOf, type AskAction, type AskEvent, type HttpError, type Route, type StopKind} from './contract.ts';
+import {AskInputError, QUIZ_ENABLED, encodeEvent, parseEvents, parseFeedback, parseRequest, refOf, type AskAction, type AskEvent, type HttpError, type Route, type StopKind} from './contract.ts';
 import {backOnTopic, chipsFor, termsIn, withDeeper} from './followups.ts';
+import {QUIZ} from './commands.ts';
 import {fastPath} from './fast.ts';
 import type {Lookup} from './lookup.ts';
 import {createPlanner} from './plan.ts';
@@ -426,7 +427,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const got = await deps.lookup(input.q).catch(() => null);
     lookupUsd = got?.usd ?? 0;
     if (!got) base.flags = [...base.flags, 'lookup:failed'];
-    else if (!got.names.length) base.flags = [...base.flags, 'lookup:none'];
+    else if (!got.names.length) {
+      // The question names no other part: it is about the one on screen after all.
+      base.flags = [...base.flags, 'lookup:none'];
+      found = {...found, unsure: []};
+    }
     else {
       const again = retrieve(pack, {q: `${input.q} (${got.names.join('; ')})`, scene: input.scene, history: input.history, keepScene: found.unsure.length > 0});
       const hit = again.via === 'question' && again.evidence.structures.length > 0;
@@ -436,7 +441,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       // A name the part on screen already answers to ("psoas muscle" for psoas major) isn't missing.
       const labels = found.evidence.structures.map((s) => s.label.toLowerCase());
       const unseen = got.names.filter((n) => !labels.some((l) => n.split(' ').every((w) => w === 'muscle' || w === 'bone' || l.includes(w))));
-      found = hit ? {...again, intent: null, absent: lacking} : {...found, absent: unseen};
+      found = hit ? {...again, intent: null, absent: lacking} : {...found, absent: unseen, unsure: []};
       base.flags = [...base.flags, hit ? 'lookup:found' : 'lookup:absent'];
       base.meta = {...base.meta, lookup: got.names, lookup_ms: got.ms};
       noteEvidence();
@@ -516,7 +521,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         send({event: 'stop', data: {kind, text: REPLIES[kind].text, offer: REPLIES[kind].offer}});
         // Off-topic while a structure is on screen: chips that lead back to it.
         if (kind === 'offtopic' && (input.scene.selected.length || input.scene.pin)) {
-          const chips = backOnTopic(retrieve(pack, {q: 'what is it', scene: input.scene, history: []}).evidence);
+          const chips = backOnTopic(pack, retrieve(pack, {q: 'what is it', scene: input.scene, history: []}).evidence);
           if (chips.length) send({event: 'suggest', data: {chips}});
         }
       };
@@ -561,7 +566,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
             replay.push(e);
             send(e);
           } else if (it.kind === 'next') {
-            deeper ??= it.q;
+            // No quiz to offer yet: "Would you like a quiz on…?" led to a lecture (25 Dec log).
+            if (!QUIZ_ENABLED && QUIZ.test(it.q)) flags.push('quiz_offer');
+            else deeper ??= it.q;
           } else if (it.kind === 'cite') {
             cited.add(it.pin);
             const e: AskEvent = {event: 'cite', data: {p: it.p, pin: it.pin, mesh: it.mesh, label: it.label}};
@@ -616,7 +623,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         const terms = termsIn(pack, answer, found.evidence, actions);
         const followups: AskEvent[] = [];
         if (terms.length) followups.push({event: 'terms', data: {terms}});
-        const chips = withDeeper(deeper as string | null, chipsFor(found.evidence, actions, terms));
+        const chips = withDeeper(deeper as string | null, chipsFor(pack, found, actions, terms, answer));
         if (chips.length) followups.push({event: 'suggest', data: {chips}});
         if (terms.length) shown.terms = terms.map((t) => t.label);
         if (chips.length) shown.chips = chips.map((c) => c.label);
