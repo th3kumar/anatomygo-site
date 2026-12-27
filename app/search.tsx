@@ -4,7 +4,8 @@
  * What the rows say comes from search/assemble.ts (the search handoff boards); this file only lays them out. */
 import {Fragment,useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {m} from 'motion/react';
-import {Check,Clock,Layers3,MapPin,Search as SearchIcon} from 'lucide-react';
+import {Check,Clock,Layers3,MapPin,MessageCircle,Pause,Search as SearchIcon} from 'lucide-react';
+import {Beta,looksLikeQuestion} from './ask/panel';
 import {spring,tween,DUR} from './motion';
 import type {Panel,Row} from './search/assemble';
 
@@ -47,10 +48,13 @@ function Lead({row}:{row:Row}){
 
 const Skeleton=()=><div className="skel" aria-hidden="true"><span className="sk sk-dot"/><span className="sk-lines"><span className="sk" style={{width:'46%',height:12}}/><span className="sk" style={{width:'30%',height:10}}/></span></div>;
 
-export function SearchPanel({phone,query,setQuery,panel,words,asked,onPick,onLiteral,onAsk,onClose}:{phone:boolean,query:string,setQuery:(q:string)=>void,panel:Panel|null,words:string[],asked:boolean,onPick:(row:Row,index:number)=>void,onLiteral:()=>void,onAsk:()=>void,onClose:()=>void}){
+/** `tutor`: Ask AnatomyGo is offered (behind ?ask=1 or the site flag). A query that reads as a question gets the tutor
+ * row first, selected, so Enter asks (design 1); paused, the row says so and can't be chosen. */
+export function SearchPanel({phone,query,setQuery,panel,words,asked,onPick,onLiteral,onAsk,onClose,tutor}:{phone:boolean,query:string,setQuery:(q:string)=>void,panel:Panel|null,words:string[],asked:boolean,onPick:(row:Row,index:number)=>void,onLiteral:()=>void,onAsk:()=>void,onClose:()=>void,tutor?:{paused:boolean;onAsk:(q:string)=>void;signIn?:boolean}|null}){
  const all=panel?.rows??[];
+ const tutorRow=!!tutor&&looksLikeQuestion(query),tutorLive=tutorRow&&!tutor!.paused;
  const [active,setActive]=useState(0),input=useRef<HTMLInputElement>(null),list=useId(),byKey=useRef(false);
- useEffect(()=>{setActive(0);},[query]);
+ useEffect(()=>{setActive(tutorLive?-1:0);},[query,tutorLive]);
  // Opening selects the old text, so typing replaces it (no more "skullskull").
  useEffect(()=>{const el=input.current;if(!el)return;el.focus({preventScroll:true});el.select();},[]);
  // On a touch screen with its on-screen keyboard up, a search that finds nothing drops the keyboard once typing pauses,
@@ -79,7 +83,8 @@ export function SearchPanel({phone,query,setQuery,panel,words,asked,onPick,onLit
   return()=>{vv.removeEventListener('resize',fit);vv.removeEventListener('scroll',fit);root.style.removeProperty('--vv-top');root.style.removeProperty('--kb');};},[phone]);
  const key=(e:React.KeyboardEvent)=>{
   if(e.key==='ArrowDown'){e.preventDefault();byKey.current=true;setActive(a=>Math.min(all.length-1,a+1));}
-  else if(e.key==='ArrowUp'){e.preventDefault();byKey.current=true;setActive(a=>Math.max(0,a-1));}
+  else if(e.key==='ArrowUp'){e.preventDefault();byKey.current=true;setActive(a=>Math.max(tutorLive?-1:0,a-1));}
+  else if(e.key==='Enter'&&active===-1&&tutorLive){e.preventDefault();tutor!.onAsk(query);}
   else if(e.key==='Enter'&&all[active]){e.preventDefault();onPick(all[active],active);}
   else if(e.key==='Escape'){e.preventDefault();onClose();}
  };
@@ -88,7 +93,7 @@ export function SearchPanel({phone,query,setQuery,panel,words,asked,onPick,onLit
  const field=<m.div className={`search-field ${phone?'is-phone':''}`} layoutId={phone?FIELD:undefined} transition={spring.sheet} style={phone?{borderRadius:14}:undefined} exit={phone?undefined:{opacity:0,transition:tween('in',.12)}}>
   <SearchIcon size={18}/>
   <span className="search-input">
-   <input ref={input} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={key} placeholder={phone?PHONE_PLACEHOLDER:PLACEHOLDER} role="combobox" aria-expanded={all.length>0} aria-controls={list} aria-activedescendant={all.length?`${list}-${active}`:undefined} aria-autocomplete="list" aria-label="Search a structure" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search"
+   <input ref={input} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={key} placeholder={phone?PHONE_PLACEHOLDER:PLACEHOLDER} role="combobox" aria-expanded={all.length>0||tutorRow} aria-controls={list} aria-activedescendant={active===-1?`${list}-tutor`:all.length?`${list}-${active}`:undefined} aria-autocomplete="list" aria-label="Search a structure" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search"
     onFocus={()=>setResting(false)}/>
    {resting&&<span className="search-caret" aria-hidden="true"><span className="search-caret-text">{query}</span><i/></span>}
   </span>
@@ -107,6 +112,12 @@ export function SearchPanel({phone,query,setQuery,panel,words,asked,onPick,onLit
    ?<p key={k}><button type="button" className="search-rescue-link" onClick={()=>{onLiteral();input.current?.focus({preventScroll:true});}}>{l.text}</button></p>
    :<p key={k}>{l.text}{l.bold&&<b>{l.bold}</b>}</p>)}</div>}
   <div id={list} role="listbox" aria-label="Search results" aria-busy={panel?.sections.some(s=>s.loading)||undefined}>
+   {tutorRow&&<div id={`${list}-tutor`} role="option" aria-selected={active===-1} aria-disabled={tutor!.paused||undefined} className={`search-tutor ${active===-1?'is-active':''} ${tutor!.paused?'is-paused':''}`}
+    onPointerEnter={e=>{if(e.pointerType!=='touch'&&tutorLive)setActive(-1);}} onClick={()=>{if(tutorLive)tutor!.onAsk(query);}}>
+    <span className="search-tutor-ic">{tutor!.paused?<Pause size={15} aria-hidden="true"/>:<MessageCircle size={15} aria-hidden="true"/>}</span>
+    <span className="search-tutor-main"><span className="search-tutor-name">Ask AnatomyGo<Beta/></span><span className="t-meta">{tutor!.paused?'Paused for now. Search still works.':tutor!.signIn?'Sign in to keep asking':'Shows it on the model and explains it'}</span></span>
+    {!phone&&tutorLive&&<kbd className="kbd">Enter</kbd>}
+   </div>}
    {panel?.sections.map((s,k)=><Fragment key={`${s.label??''}-${k}`}>
     {s.label&&<p className="t-label search-group">{s.label}</p>}
     {s.loading?<><Skeleton/><Skeleton/></>:<ul className="search-results" role="group" aria-label={s.label??'Results'}>{s.rows.map((r,k)=>row(r,k))}</ul>}

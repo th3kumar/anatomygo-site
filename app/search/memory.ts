@@ -16,11 +16,12 @@ export function remember(key:string){
 export function lastSide():Side{try{return localStorage.getItem(SIDE)==='left'?'left':'right';}catch{return 'right';}}
 export function rememberSide(side:Side){try{localStorage.setItem(SIDE,side);}catch{/* not remembered */}}
 
-// Search's Start with list. While SHUFFLE_STARTERS is on, each visit gets its own order (kept for the whole visit), so
-// picks can be split into the pull of the row and the pull of the structure (`index`, the row, and `structure_id` on
-// structure_selected). Turn it off two weeks after it goes live (about 14 Nov 2026), and fix the order from the data.
-export const STARTERS=['heart','brain','liver','stomach','spleen','pancreas','urinary bladder','trachea'];
-export const SHUFFLE_STARTERS=true;
+// Search's Start with list. It was 8 organs in a new order each visit (31 Oct – 8 Dec 2026), to split the pull of the
+// row from the pull of the structure. Result (BigQuery 2 Nov – 2 Dec): row 1 took 66% of starter picks whatever it was,
+// no organ pulled on its own, and after a starter pick 41% closed the card next (19% after a typed pick). What people
+// typed for instead: clavicle, scapula, skull, humerus, deltoid, pectoralis… So the list is now those, in a fixed order.
+export const STARTERS=['skull','clavicle','scapula','humerus','deltoid','pectoralis major','trapezius','heart'];
+export const SHUFFLE_STARTERS=false;
 export function starters(){
  if(!SHUFFLE_STARTERS)return STARTERS;
  try{const kept=JSON.parse(sessionStorage.getItem(STARTER_ORDER)??'null');if(Array.isArray(kept)&&kept.length===STARTERS.length&&STARTERS.every(n=>kept.includes(n)))return kept as string[];}catch{}

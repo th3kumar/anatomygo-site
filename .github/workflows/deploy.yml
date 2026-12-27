@@ -3,6 +3,7 @@ name: Deploy AnatomyGo website
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read  # the wait below lists this run's uploads
   pages: write
   id-token: write
 concurrency:
@@ -14,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     env:
       VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
@@ -40,8 +41,32 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      # GitHub can take a while to find an artifact just uploaded when asked for it by name, which is how deploy-pages
+      # asks, and deploy-pages gives up at once ("Found 0 artifact(s)": four runs in a row on 24 Nov 2026, while the
+      # unfiltered list already showed it). Ask the same question until it answers, up to two minutes.
+      - name: Wait for the Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 60); do
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" -q '.total_count')
+            if [ "${n:-0}" -ge 1 ]; then echo "Artifact found by name after $(( (i - 1) * 2 )) s"; exit 0; fi
+            sleep 2
+          done
+          echo "Artifact still not found by name after 120 s; trying the deploy anyway"
+      # Even after that, GitHub's answer can still differ from one request to the next: on 24 Nov 2026 the check above found
+      # the artifact and deploy-pages, 0.4 s later, did not. So a failed first try waits 30 s and tries once more, in the
+      # same run (re-running a failed job instead finds two artifacts and fails again).
       - name: Deploy
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Wait before trying the deploy again
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - name: Deploy (second try)
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
       # Tells Bing (which ChatGPT search and Copilot draw on) and the other IndexNow engines that these pages changed,
       # so they are crawled again within hours instead of weeks. The key is public by design: IndexNow checks that
@@ -50,8 +75,10 @@ jobs:
         continue-on-error: true
         env:
           INDEXNOW_KEY: 8d98fedd50be6f5f7ae39f22ee129ea5
+        # scripts/build-seo.mjs lists the addresses: the main pages and every structure page under /anatomy/.
         run: |
-          curl -fsS -m 30 -X POST https://api.indexnow.org/indexnow \
-            -H 'Content-Type: application/json; charset=utf-8' \
-            -d "{\"host\":\"anatomygo.in\",\"key\":\"$INDEXNOW_KEY\",\"keyLocation\":\"https://anatomygo.in/$INDEXNOW_KEY.txt\",\"urlList\":[\"https://anatomygo.in/\",\"https://anatomygo.in/playground/\",\"https://anatomygo.in/whats-new/\",\"https://anatomygo.in/llms.txt\",\"https://anatomygo.in/llms-full.txt\"]}" \
+          jq -n --arg key "$INDEXNOW_KEY" --slurpfile urls indexnow-urls.json \
+            '{host:"anatomygo.in",key:$key,keyLocation:("https://anatomygo.in/"+$key+".txt"),urlList:$urls[0]}' \
+          | curl -fsS -m 30 -X POST https://api.indexnow.org/indexnow \
+            -H 'Content-Type: application/json; charset=utf-8' -d @- \
             -w 'IndexNow: HTTP %{http_code}\n'

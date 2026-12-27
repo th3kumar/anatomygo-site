@@ -8,9 +8,12 @@ export function clean(text:string){
 }
 export const words=(text:string)=>clean(text).split(' ').filter(Boolean);
 
-/** Dropped before matching; "muscle" and "bone" stay behind as a hint for which system to favour. */
-const FILLER=new Set(['muscle','muscles','bone','bones','the','of','a']);
-const HINT:Record<string,'muscular'|'skeletal'>={muscle:'muscular',muscles:'muscular',bone:'skeletal',bones:'skeletal'};
+/** Dropped before matching; "muscle" and "bone" stay behind as a hint for which system to favour. The Latin forms
+ * atlases and lecture notes put in front of a muscle ("musculus deltoideus", "m. brachioradialis", "mm. rhomboidei")
+ * count as "muscle". */
+const FILLER=new Set(['muscle','muscles','bone','bones','the','of','a','musculus','musculi','m','mm']);
+const HINT:Record<string,'muscular'|'skeletal'>={muscle:'muscular',muscles:'muscular',musculus:'muscular',musculi:'muscular',m:'muscular',mm:'muscular',
+ bone:'skeletal',bones:'skeletal'};
 export const isFiller=(w:string)=>FILLER.has(w);
 
 /** Plural → singular, Latin plurals too. Applied the same way to names and queries, so a fold only has to be
@@ -19,7 +22,8 @@ const IRREGULAR:Record<string,string>={teeth:'tooth',feet:'foot',vertebrae:'vert
  alveoli:'alveolus',gyri:'gyrus',sulci:'sulcus',nuclei:'nucleus',fasciae:'fascia',meninges:'meninx',apices:'apex',cortices:'cortex',
  vertices:'vertex',indices:'index',ossa:'os',ilia:'ilium',ischia:'ischium',ganglia:'ganglion',foramina:'foramen',condyles:'condyle',
  femora:'femur',corpora:'corpus',labia:'labium',ova:'ovum',testes:'testis',calves:'calf',halves:'half',lobes:'lobe',axes:'axis',
- processes:'process',sinuses:'sinus',arteries:'artery',ovaries:'ovary',bodies:'body',biceps:'bicep',triceps:'tricep',quadriceps:'quadricep'};
+ processes:'process',sinuses:'sinus',arteries:'artery',ovaries:'ovary',bodies:'body',biceps:'bicep',triceps:'tricep',quadriceps:'quadricep',
+ interossei:'interosseous',interosseus:'interosseous'};
 export function singular(w:string){
  const known=IRREGULAR[w];if(known)return known;
  if(w.length<4)return w;
