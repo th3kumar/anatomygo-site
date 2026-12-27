@@ -160,6 +160,8 @@ export interface Retrieval {
   side: Side | 'both' | null;
 }
 
+/** Chinese, Japanese and Korean names are two or three characters long (背阔肌 is latissimus dorsi). */
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{2,}/u;
 /** Words of an ordinary follow-up about the part on screen ("clinicals", "relations", "fibre direction"): not a name. */
 const FOLLOW_UP = new Set(
   `clinical clinicals relation relations direction directions fibre fibres fiber fibers leverage palpable palpate surface surfaces latin greek english word term terms
@@ -562,7 +564,7 @@ export function retrieve(pack: Pack, req: Pick<AskRequest, 'q' | 'scene' | 'hist
   // Sent to the model as NOT IN ATLAS: everything when the question found nothing, else only what was asked for.
   const absent = via === 'none' ? missing : via === 'question' ? [] : sought;
   // Not for "how far does it stretch": "it" is already settled.
-  const unsure = (via === 'scene' || via === 'history') && !pointsAtScene ? missing.filter((m) => m.split(' ').some((w) => w.length >= 4 && !FOLLOW_UP.has(w))) : [];
+  const unsure = (via === 'scene' || via === 'history') && !pointsAtScene ? missing.filter((m) => m.split(' ').some((w) => (w.length >= 4 || CJK.test(w)) && !FOLLOW_UP.has(w))) : [];
   return {evidence: withHandles(structures, pins), via, intent: intentOf(q, tokens, found, picks, via, structures), names: picks.map((p) => p.entry.name), missing, absent, unsure, side: both ? 'both' : flip ? last : null};
 }
 

@@ -91,7 +91,7 @@ the bones", "hide the others") answered without the model, outside the daily lim
 signed in:
 
 ```sql
-update ask_private.config set prompt_version = 'v6', anon_per_day = 30, signed_per_day = 60 where id = 1;
+update ask_private.config set prompt_version = 'v7', anon_per_day = 30, signed_per_day = 60 where id = 1;
 ```
 
 Since 20 Dec 15:45 UTC the model is Claude Haiku 5.5 with low thinking, to make the OpenRouter credit last (about

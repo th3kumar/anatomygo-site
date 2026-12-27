@@ -129,3 +129,13 @@ test('the browser lets commands through after the daily limit, and only commands
   for (const q of ['Hide', 'hide the muscles', 'Add organs', 'show only the bones', 'zoom out', 'put it back', 'isolate it', 'remove teeth']) assert.ok(mightBeCommand(q), q);
   for (const q of ['what does it do?', 'Insertion and origin', 'where is the deltoid', 'Clinical aspects', 'hii']) assert.ok(!mightBeCommand(q), q);
 });
+
+// 25 Dec log: "how do i make you test me" reached the model, which promised a quiz and then gave a lecture.
+test('asking to be tested is answered honestly wherever the words stand; clinical tests are not', () => {
+  for (const q of ['quiz me', 'how do i make you test me', 'can you give me a quiz on the forearm', 'make some mcqs']) {
+    const f = fast(q, picked);
+    assert.deepEqual([f?.kind, f?.actions], ['quiz', []], q);
+    assert.match(f!.text, /coming soon/);
+  }
+  for (const q of ['what does the anterior drawer test show', 'which nerve does this test']) assert.equal(fast(q, picked), null, q);
+});

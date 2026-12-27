@@ -7,7 +7,7 @@ import {conceptFor, type Entry} from '../../../../app/search/atlas-index.ts';
 import {QUIZ_ENABLED, type AskAction, type AskChip, type AskTerm} from './contract.ts';
 import type {Pack} from './pack.ts';
 import type {Evidence, EvidenceStructure} from './protocol.ts';
-import {mentions, questionWords} from './retrieve.ts';
+import {mentions, questionWords, retrieve, type Retrieval} from './retrieve.ts';
 import {singular} from '../../../../app/search/text.ts';
 
 /** A name covering more meshes than this is a region ("shoulder", "chest"): not worth a link. */
@@ -79,10 +79,29 @@ export function termsIn(pack: Pack, answer: string, evidence: Evidence, actions:
 const opened = (actions: AskAction[], evidence: Evidence, kind: 'origin' | 'insertion') =>
   actions.some((a) => (a.type === 'pins' && (a.kinds.includes(kind) || a.kinds.includes('all'))) || (a.type === 'orbit' && evidence.pins.find((p) => p.id === a.pin)?.kind === kind));
 
+/** What a chip calls the structure it asks about, or null when that name alone wouldn't find it again. A chip that says
+ * "its" asks about whatever is selected when it is tapped, which may no longer be what the answer was about. */
+function chipName(pack: Pack, s: EvidenceStructure): string | null {
+  const name = s.label.replace(/ \((left|right)\)$/, '');
+  const said = name.charAt(0).toLowerCase() + name.slice(1);
+  const again = retrieve(pack, {q: `where is the ${said}?`, scene: {visible: [], selected: [], isolate: false, peeled: [], pin: null}, history: []});
+  const first = again.evidence.structures[0];
+  return again.via === 'question' && first?.label.replace(/ \((left|right)\)$/, '') === name ? said : null;
+}
+
 /** Follow-ups for an answer: at most three. */
-export function chipsFor(evidence: Evidence, actions: AskAction[], terms: AskTerm[]): AskChip[] {
-  const main = evidence.structures.find((s) => actions.some((a) => ('ids' in a && a.ids.some((id) => s.parts.includes(id))) || (a.type === 'pins' && s.parts.includes(a.id)) || (a.type === 'orbit' && s.parts.includes(a.mesh)))) ?? evidence.structures[0];
+export function chipsFor(pack: Pack, found: Pick<Retrieval, 'evidence' | 'absent' | 'unsure' | 'via'>, actions: AskAction[], terms: AskTerm[], answer: string): AskChip[] {
+  const {evidence} = found;
+  const acted = evidence.structures.find((s) => actions.some((a) => ('ids' in a && a.ids.some((id) => s.parts.includes(id))) || (a.type === 'pins' && s.parts.includes(a.id)) || (a.type === 'orbit' && s.parts.includes(a.mesh))));
+  // The question was about something the atlas lacks ("show me the ATFL") and the answer moved nothing: what is on
+  // screen is left over from before, so chips about it would change the subject.
+  if (!acted && (found.absent.length || found.unsure.length)) return [];
+  const main = acted ?? evidence.structures[0];
   if (!main) return [];
+  // A word of the question matched a structure the answer never spoke of ("sciatic nerve roots" and the hip bone's
+  // sciatic notch): nothing to follow up on.
+  if (!acted && found.via === 'question' && !findText(answer, questionWords(main.label.replace(/ \((left|right)\)$/, '')))) return [];
+  const name = chipName(pack, main);
   const chips: AskChip[] = [];
   const pinsOf = (kind: string) => evidence.pins.some((p) => p.kind === kind && main.parts.includes(p.structure));
   if (actions.some((a) => a.type === 'peel')) {
@@ -93,11 +112,11 @@ export function chipsFor(evidence: Evidence, actions: AskAction[], terms: AskTer
       const ins = opened(actions, evidence, 'insertion');
       const org = opened(actions, evidence, 'origin');
       // Students ask for both together ("Insertion and origin" was typed more than any other question).
-      if (!ins && !org && (pinsOf('insertion') || pinsOf('origin'))) chips.push({label: 'Origin and insertion', q: 'where are its origin and insertion?', dot: null});
-      else if (ins && !org && pinsOf('origin')) chips.push({label: 'Show the origin too', q: 'show the origin too', dot: 'origin'});
-      else if (org && !ins && pinsOf('insertion')) chips.push({label: 'Show the insertion too', q: 'show the insertion too', dot: 'insertion'});
-    } else if (main.system === 'skeletal') chips.push({label: 'What attaches here?', q: 'which muscles attach to it?', dot: null});
-    chips.push({label: 'What’s under it?', q: 'what’s under it?', dot: null});
+      if (!ins && !org && (pinsOf('insertion') || pinsOf('origin'))) chips.push({label: 'Origin and insertion', q: name ? `where are the origin and insertion of the ${name}?` : 'where are its origin and insertion?', dot: null});
+      else if (ins && !org && pinsOf('origin')) chips.push({label: 'Show the origin too', q: name ? `show the origin of the ${name} too` : 'show the origin too', dot: 'origin'});
+      else if (org && !ins && pinsOf('insertion')) chips.push({label: 'Show the insertion too', q: name ? `show the insertion of the ${name} too` : 'show the insertion too', dot: 'insertion'});
+    } else if (main.system === 'skeletal') chips.push({label: 'What attaches here?', q: name ? `which muscles attach to the ${name}?` : 'which muscles attach to it?', dot: null});
+    chips.push({label: 'What’s under it?', q: name ? `what’s under the ${name}?` : 'what’s under it?', dot: null});
   }
   if (QUIZ_ENABLED) chips.push({label: 'Quiz me', q: 'quiz me', dot: null});
   return chips.slice(-3);
@@ -110,12 +129,12 @@ export function withDeeper(deeper: string | null, chips: AskChip[]): AskChip[] {
 }
 
 /** Chips for an off-topic question while a structure is on screen: bring the student back to it. */
-export function backOnTopic(evidence: Evidence): AskChip[] {
+export function backOnTopic(pack: Pack, evidence: Evidence): AskChip[] {
   const s = evidence.structures[0];
   if (!s) return [];
   const name = s.label.replace(/ \((left|right)\)$/, '');
   const chips: AskChip[] = [{label: `What does ${name.toLowerCase()} do?`, q: `what does the ${name.toLowerCase()} do?`, dot: null}];
-  if (s.system === 'muscular' && evidence.pins.some((p) => p.kind === 'insertion' || p.kind === 'origin')) chips.push({label: 'Origin and insertion', q: 'where are its origin and insertion?', dot: null});
+  if (s.system === 'muscular' && evidence.pins.some((p) => p.kind === 'insertion' || p.kind === 'origin')) chips.push({label: 'Origin and insertion', q: chipName(pack, s) ? `where are the origin and insertion of the ${name.charAt(0).toLowerCase()}${name.slice(1)}?` : 'where are its origin and insertion?', dot: null});
   if (QUIZ_ENABLED) chips.push({label: 'Quiz me', q: 'quiz me', dot: null});
   return chips;
 }

@@ -3,7 +3,9 @@
 
 type SystemId = 'skeletal' | 'muscular' | 'arterial' | 'venous' | 'nervous' | 'digestive' | 'respiratory' | 'urinary' | 'reproductive' | 'lymphatic' | 'endocrine' | 'integumentary' | 'connective' | 'sensory' | 'cardiac';
 
-export const QUIZ = /\bquiz\b|\btest (me|myself)\b/i;
+/** Asking to be tested, wherever it stands in the sentence ("how do i make you test me"). A clinical test ("the drawer
+ * test") isn't one. */
+export const QUIZ = /\bquiz(zes)?\b|\bmcqs?\b|\b(test|examine) (me|myself|us)\b/i;
 const PLEASE = String.raw`(?:\s*(?:please|pls|plz|now))?\s*[.!?]*\s*$`;
 export const VIEW = new RegExp(
   String.raw`^\s*((please|ok(ay)?|now)[\s,]+)*(zoom out|reset( the)?( view| model| camera| everything)?|start (over|again)|show (me )?(the )?(whole|full|entire) body|(go )?back to (the )?((whole |full )?(body|model)|start|beginning|normal( view)?)|whole body|full body|show (me )?(everything|it all|all( the)? parts|all)|bring (back )?everything( back)?|(put|bring) ((it|them|everything) )?all( the)?( parts)? back( together| in place| on)?|(put|bring) back (everything|it all|all( the)? parts|all)|put everything back( together| in place| on)?)` + PLEASE,
